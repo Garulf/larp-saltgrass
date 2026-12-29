@@ -1,0 +1,70 @@
+#include "panel.h"
+
+#include <algorithm>
+
+#include "check.h"
+#include "rules/record.h"
+
+using namespace saltgrass;
+
+static const std::vector<Yard> kYards{{"Mangrove Dock", {0, 0}}, {"Heron Road Depot", {4000, 0}}};
+static const Contract kJob{4, 0, 1, 4000, 81234, 600};
+
+static bool says(const Panel& panel, const std::string& words) {
+    return std::any_of(panel.lines.begin(), panel.lines.end(), [&](const std::string& line) { return line.find(words) != std::string::npos; });
+}
+
+TEST("money and miles read as people write them") {
+    CHECK(dollars(81234) == "$812.34");
+    CHECK(dollars(5) == "$0.05");
+    CHECK(dollars(-1250) == "-$12.50");
+    CHECK(dollars(123456789) == "$1,234,567.89");
+    CHECK(miles(1609.344f) == "1.0 mi");
+}
+
+TEST("the clock shows a late haul as late") {
+    CHECK(clock(125) == "2:05");
+    CHECK(clock(-65) == "1:05 late");
+}
+
+TEST("the board names cargo, both yards, way and pay of every contract") {
+    const Panel panel = boardPanel({kJob}, kYards, 0);
+    CHECK(says(panel, "Citrus crates") && says(panel, "Mangrove Dock") && says(panel, "Heron Road Depot"));
+    CHECK(says(panel, "2.5 mi") && says(panel, "$812.34"));
+}
+
+TEST("an empty board says so") { CHECK(says(boardPanel({}, kYards, 0), "No loads")); }
+
+TEST("a haul shows its next step, its cargo and its time") {
+    Haul haul;
+    World world;
+    haul.accept(kJob, {{4000, 0}, 270}, world);
+    CHECK(says(haulPanel(haul, world, kYards), "Hook up at Mangrove Dock"));
+    world.hooked = true, world.seconds = 60, haul.tick(world);
+    const Panel panel = haulPanel(haul, world, kYards);
+    CHECK(says(panel, "Heron Road Depot") && says(panel, "100%") && says(panel, "9:00"));
+    world.hooked = false, haul.tick(world);
+    CHECK(says(haulPanel(haul, world, kYards), "trailer came off"));
+}
+
+TEST("a record comes back as it was saved") {
+    const Record record{340, 12, 98765432, 45678.5f};
+    CHECK(Record::parse(record.text()) == record);
+}
+
+TEST("a broken or foreign record is refused, not guessed") {
+    for (const char* text : {"", "saltgrass 1\n", "saltgrass 2\n1 2 3 4\nend\n", "saltgrass 1\n1 2 x 4\nend\n", "saltgrass 1\n1 2 3 4\n", "saltgrass 1\n1 -2 3 4\nend\n"})
+        CHECK(!Record::parse(text));
+}
+
+TEST("a haul adds to the record, and reputation never drops below nothing") {
+    Record record;
+    PaySlip bad;
+    bad.reputation = -50;
+    record.add(bad, 1000);
+    CHECK(record.reputation == 0 && record.hauls == 1 && record.metres == 1000);
+    PaySlip good;
+    good.base = 5000, good.reputation = 20;
+    record.add(good, 500);
+    CHECK(record.reputation == 20 && record.earnedCents == 5000 && record.hauls == 2);
+}

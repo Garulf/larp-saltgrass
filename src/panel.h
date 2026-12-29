@@ -1,0 +1,73 @@
+// The words of the panel in the cab.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "rules/haul.h"
+
+namespace saltgrass {
+
+struct Panel {
+    std::string title;
+    std::vector<std::string> lines;
+    int chosen = -1;
+};
+
+inline std::string dollars(int64_t cents) {
+    const int64_t size = std::llabs(cents);
+    std::string whole = std::to_string(size / 100);
+    for (int at = static_cast<int>(whole.size()) - 3; at > 0; at -= 3) whole.insert(static_cast<size_t>(at), ",");
+    const std::string rest = std::to_string(100 + size % 100).substr(1);
+    return (cents < 0 ? "-$" : "$") + whole + "." + rest;
+}
+
+inline std::string miles(float metres) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.1f mi", static_cast<double>(metres) / 1609.344);
+    return text;
+}
+
+inline std::string clock(double seconds) {
+    const int size = static_cast<int>(std::abs(seconds));
+    const std::string text = std::to_string(size / 60) + ":" + std::to_string(100 + size % 60).substr(1);
+    return seconds < 0 ? text + " late" : text;
+}
+
+inline const std::string& nameOf(const std::vector<Yard>& yards, int yard) { return yards[static_cast<size_t>(yard)].name; }
+
+inline Panel boardPanel(const std::vector<Contract>& board, const std::vector<Yard>& yards, int chosen) {
+    Panel panel{"Saltgrass Freight", {}, board.empty() ? -1 : chosen};
+    for (const Contract& c : board)
+        panel.lines.push_back(std::string(cargoOf(c).name) + ", " + nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres) + ", " + dollars(c.payCents));
+    if (board.empty()) panel.lines.push_back("No loads around here. Try another yard.");
+    return panel;
+}
+
+inline std::string nextStep(const Haul& haul, const std::vector<Yard>& yards) {
+    const std::string& to = nameOf(yards, haul.contract().to);
+    switch (haul.stage()) {
+        case Stage::Board: return "Pick a load.";
+        case Stage::ToYard: return "Hook up at " + nameOf(yards, haul.contract().from) + ".";
+        case Stage::Hooked: return "Drive to " + to + ".";
+        case Stage::Loose: return "The trailer came off. Back up to it.";
+        case Stage::AtBay: return "Back into the marked bay at " + to + ", or skip it.";
+        case Stage::Paid: return "Delivered. You earned " + dollars(haul.slip().total()) + ".";
+        case Stage::Failed: return "The haul is off. No pay for this one.";
+    }
+    return {};
+}
+
+inline Panel haulPanel(const Haul& haul, const World& world, const std::vector<Yard>& yards) {
+    Panel panel{cargoOf(haul.contract()).name, {nextStep(haul, yards)}};
+    if (!haul.running()) return panel;
+    panel.lines.push_back("Cargo " + std::to_string(haul.condition()) + "%");
+    panel.lines.push_back("Time " + clock(haul.secondsLeft(world)));
+    if (haul.rest() == Rest::State::Tired) panel.lines.push_back("You're getting tired. Sleep soon to keep full pay.");
+    if (haul.rest() == Rest::State::WornOut) panel.lines.push_back("You're worn out. Sleep before the next load.");
+    return panel;
+}
+
+}  // namespace saltgrass
