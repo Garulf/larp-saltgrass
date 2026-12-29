@@ -1,6 +1,8 @@
-// For tests only: hooks a semi-trailer to a truck, drives and reverses it, and logs what the game says about it.
+// For tests only. Probe.txt beside it says which test: "tow" hooks a semi-trailer to a truck, drives and reverses it, and
+// "phone" says which tile of the phone has the focus. Both log what the game says.
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <string>
 
 #include "sdk/inc/main.h"
@@ -8,6 +10,7 @@
 
 namespace {
 
+HMODULE g_module = nullptr;
 constexpr uint64_t kHauler = 0xA2D98D0BFF75BABBull, kSemiTrailer = 0xFE29572E616C25ADull;
 constexpr float kDegrees = 57.29578f;
 
@@ -84,7 +87,7 @@ void showBodies(const Rig& rig) {
     }
 }
 
-void run() {
+void tow() {
     Rig rig;
     if (!makeRig(rig)) return;
     showBodies(rig);
@@ -114,11 +117,36 @@ void run() {
     rig.tell("let go");
 }
 
+void watchPhone() {
+    uint32_t apps[32];
+    const int count = phoneHomeApps(apps, 32);
+    say("the game's own tiles: %d", count);
+    uint32_t before = 0;
+    for (int i = 0; i < 4 * 60 * 10; i++) {
+        const uint32_t now = phoneFocusedApp();
+        if (now != before) say("focus on tile %08X", now);
+        before = now;
+        WAIT(100);
+    }
+}
+
+std::string wanted() {
+    char path[MAX_PATH];
+    const DWORD length = GetModuleFileNameA(g_module, path, MAX_PATH);
+    std::string file(path, length), word;
+    file.replace(file.rfind('.'), std::string::npos, ".txt");
+    std::ifstream(file) >> word;
+    return word;
+}
+
 void scriptMain() {
     while (!me().valid() || !ENTITY::DOES_ENTITY_EXIST(me()) || CAM::IS_SCREEN_FADED_OUT()) WAIT(500);
     WAIT(8000);
-    say("the probe begins");
-    run();
+    const std::string test = wanted();
+    say("ready: %s", test.c_str());
+    WAIT(4000);  // the film starts
+    if (test == "phone") watchPhone();
+    else tow();
     say("the probe is over");
     for (;;) WAIT(60000);
 }
@@ -126,7 +154,7 @@ void scriptMain() {
 }  // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) scriptRegister(module, scriptMain);
+    if (reason == DLL_PROCESS_ATTACH) g_module = module, scriptRegister(module, scriptMain);
     else if (reason == DLL_PROCESS_DETACH) scriptUnregister(module);
     return TRUE;
 }
