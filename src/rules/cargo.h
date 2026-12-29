@@ -1,0 +1,37 @@
+#pragma once
+
+namespace saltgrass {
+
+enum class Body { Container, Flatbed };
+
+struct Cargo {
+    const char* name;
+    Body body;
+    int fragility;  // 0 shrugs off a knock, 3 minds every one
+    float tonnes;
+    int rank;  // the driver's rank that opens it
+};
+
+inline constexpr Cargo kCargo[] = {
+    {"Bagged ice", Body::Container, 0, 12, 0},
+    {"Roof tiles", Body::Flatbed, 1, 20, 0},
+    {"Patio furniture", Body::Container, 1, 8, 0},
+    {"Dock timber", Body::Flatbed, 0, 22, 0},
+    {"Citrus crates", Body::Container, 2, 16, 1},
+    {"Pool pumps", Body::Container, 1, 14, 1},
+    {"Storm shutters", Body::Flatbed, 2, 15, 1},
+    {"Aquarium glass", Body::Container, 3, 11, 2},
+    {"Stage lighting", Body::Container, 3, 9, 2},
+    {"Boat engines", Body::Flatbed, 2, 18, 3},
+    {"Hospital scanners", Body::Container, 3, 7, 3},
+};
+
+inline constexpr int kReputationPerRank = 100;
+inline constexpr int kHighestRank = 3;
+
+constexpr int rankOf(int reputation) {
+    const int rank = reputation / kReputationPerRank;
+    return rank < 0 ? 0 : rank > kHighestRank ? kHighestRank : rank;
+}
+
+}  // namespace saltgrass
