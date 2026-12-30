@@ -8,18 +8,23 @@
 
 namespace saltgrass {
 
-// Rays from above along the trailer: how many there were, how many met it, and how high the highest hit was above the ground.
+// Rays from above along the trailer: how many there were, how many met it, and how many of those higher than any deck is.
 struct Scan {
-    int rays = 0, met = 0;
-    float highest = 0;
+    int rays = 0, met = 0, high = 0;
+
+    void miss() { rays++; }
+    void meet(float aboveGround) {
+        constexpr float kHighestDeck = 2.2f;
+        rays++, met++, high += aboveGround > kHighestDeck;
+    }
 };
 
 enum class Built { Frame, Deck, Box };
 
-// A frame is made of beams with nothing between them, and a box is as high as a truck.
+// A frame is made of beams with nothing between them, and a box is high all along. A deck can have a high board at its front.
 constexpr Built builtAs(const Scan& scan) {
-    constexpr float kHighestDeck = 2.2f, kSolid = 0.85f;
-    if (scan.highest > kHighestDeck) return Built::Box;
+    constexpr float kSolid = 0.85f;
+    if (scan.high * 2 > scan.rays) return Built::Box;
     return static_cast<float>(scan.met) >= kSolid * static_cast<float>(scan.rays) ? Built::Deck : Built::Frame;
 }
 

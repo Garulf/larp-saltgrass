@@ -8,9 +8,16 @@
 using namespace saltgrass;
 
 TEST("a trailer is told by the holes in it and by its height") {
-    CHECK(builtAs({45, 45, 1.3f}) == Built::Deck);
-    CHECK(builtAs({45, 20, 1.3f}) == Built::Frame);
-    CHECK(builtAs({45, 45, 4.0f}) == Built::Box);
+    CHECK(builtAs({45, 45, 0}) == Built::Deck);
+    CHECK(builtAs({45, 20, 0}) == Built::Frame);
+    CHECK(builtAs({45, 45, 45}) == Built::Box);
+}
+
+TEST("a flatbed with a high board at its front is still a flatbed") {
+    Scan scan;
+    for (int i = 0; i < 30; i++) scan.meet(1.3f);
+    for (int i = 0; i < 3; i++) scan.meet(3.4f);
+    CHECK(builtAs(scan) == Built::Deck);
 }
 
 TEST("containers go on a frame or are the box itself, the rest needs a deck") {

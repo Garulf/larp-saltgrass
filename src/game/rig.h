@@ -56,7 +56,7 @@ public:
             scriptWait(400);
             const bool isUpright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
             const saltgrass::Built built = saltgrass::builtAs(scan(made, pad.height));
-            if (!isUpright || (i < kTries - 1 && !saltgrass::carries(built, cargoOf(contract).body))) { remove(made); continue; }
+            if (!isUpright || !saltgrass::carries(built, cargoOf(contract).body)) { remove(made); continue; }
             if (const auto filling = saltgrass::loadOf(contract, built)) freight_.order(made, *filling);
             return trailer_ = made, coupler_ = {}, true;
         }
@@ -167,8 +167,7 @@ private:
                 top.z = ground + 8, below.z = ground - 1;
                 VhRayHit hit = {};
                 const bool isMet = raycast(&top, &below, VH_RAY_ALL, Entity{}, 0, &hit) > 0 && hit.pos.z > ground + 0.3f;
-                found.rays++, found.met += isMet;
-                if (isMet) found.highest = std::max(found.highest, hit.pos.z - ground);
+                isMet ? found.meet(hit.pos.z - ground) : found.miss();
             }
         return found;
     }
