@@ -1,4 +1,4 @@
-// Two armed people in a car who want the driver dead or the truck stopped.
+// Two armed people in a car who want the truck, and shoot at whoever drives it.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -31,25 +31,29 @@ public:
             for (const Ped mate : people_) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(one, FALSE, PED::GET_PED_RELATIONSHIP_GROUP_HASH(mate));
         VEHICLE::SET_VEHICLE_ENGINE_ON(car_, TRUE, TRUE, FALSE);
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(car_, ENTITY::GET_ENTITY_SPEED(truck) + 3, FALSE);
-        nextOrders_ = 0;
+        truck_ = truck, nextOrders_ = 0;
         return true;
     }
 
     // Call in each frame.
-    void attack(Vehicle truck, Vehicle trailer, Ped player, saltgrass::Random& random, double now) {
-        if (hasJustShotAtTyres()) shootTyre(aimOf(shooter_, truck, trailer), random);
-        constexpr double kStep = 4;
+    void attack(Vehicle trailer, Ped player, bool resists, saltgrass::Random& random, double now) {
+        if (hasJustShotAtTyres()) shootTyre(aimOf(shooter_, trailer), random);
+        constexpr double kStep = 4, kQuickStep = 1;
         constexpr float kRolls = 4;
         if (now < nextOrders_ && nextOrders_ - now <= kStep) return;
-        nextOrders_ = now + kStep, shooter_ = {};
-        const bool truckRolls = exists(truck) && PED::IS_PED_IN_VEHICLE(player, truck, FALSE, FALSE, FALSE) && ENTITY::GET_ENTITY_SPEED(truck) > kRolls;
+        const bool truckExists = exists(truck_);
+        const saltgrass::Prey prey = {truckExists && ENTITY::GET_ENTITY_SPEED(truck_) > kRolls, truckExists && VEHICLE::IS_VEHICLE_DRIVEABLE(truck_, FALSE, FALSE), exists(trailer),
+            truckExists && !ENTITY::IS_ENTITY_DEAD(player) && PED::IS_PED_IN_VEHICLE(player, truck_, FALSE, FALSE, FALSE), haveTruck(), resists};
+        nextOrders_ = now + (prey.rolls ? kStep : kQuickStep), shooter_ = {};
         const bool carDrives = exists(car_) && VEHICLE::IS_VEHICLE_DRIVEABLE(car_, FALSE, FALSE);
-        bool wheelIsManned = std::any_of(people_.begin(), people_.end(), [&](Ped one) { return fights(one) && isAtWheel(one); });
+        const Ped thief = prey.isManned ? Ped{} : nearestToTruck();
+        bool wheelIsManned = std::any_of(people_.begin(), people_.end(), [&](Ped one) { return fights(one) && isAtWheel(one) && one != thief; });
         for (const Ped one : people_) {
             if (!fights(one)) continue;
-            const saltgrass::Robber robber = {isInCar(one), isAtWheel(one), awayFrom(player, one)};
-            const saltgrass::Attack next = saltgrass::attackOf(robber, truckRolls, carDrives, wheelIsManned);
-            order(one, next, truck, trailer, player, wheelIsManned);
+            const bool seesDriver = ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(one, player, TRUE, FALSE);
+            const saltgrass::Robber robber = {isInCar(one), isAtWheel(one), seesDriver, one == thief, hasTruck(one), awayFrom(player, one)};
+            const saltgrass::Attack next = saltgrass::attackOf(robber, prey, carDrives, wheelIsManned);
+            order(one, next, trailer, player, wheelIsManned);
             wheelIsManned |= next == saltgrass::Attack::FromTheCar;
         }
     }
@@ -58,30 +62,40 @@ public:
     bool isInCar(Ped one) const { return exists(car_) && PED::IS_PED_IN_VEHICLE(one, car_, FALSE, FALSE, FALSE); }
     bool isAtWheel(Ped one) const { return exists(car_) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car_, kWheel) == one; }
 
+    bool hasTruck(Ped one) const { return exists(truck_) && VEHICLE::GET_PED_IN_VEHICLE_SEAT(truck_, kWheel) == one; }
+    bool haveTruck() const {
+        return std::any_of(people_.begin(), people_.end(), [&](Ped one) { return fights(one) && hasTruck(one); });
+    }
+
     struct Scene {
         int robbers = 0;  // still able to fight
-        float away = 1e6f;  // of the nearest of them, from the driver
+        float away = 1e6f;  // from the driver: of the truck once they have it, and else of the nearest of them
+        bool haveTruck = false;
     };
     Scene look(Ped player) const {
         Scene scene;
         for (const Ped one : people_)
             if (fights(one)) scene.robbers++, scene.away = std::min(scene.away, awayFrom(player, one));
+        scene.haveTruck = haveTruck();
+        if (scene.haveTruck) scene.away = awayFrom(player, truck_);
         return scene;
     }
 
     // They drive off, and the game may take them away once nobody is near.
     void leave() {
+        if (haveTruck()) ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&truck_));
         for (Ped one : people_) {
             if (!exists(one)) continue;
-            if (!ENTITY::IS_ENTITY_DEAD(one)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
+            if (!ENTITY::IS_ENTITY_DEAD(one) && !isUnderWay(one, kDrivesOff)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
             ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one));
         }
         if (exists(car_)) ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&car_));
-        people_.clear(), car_ = {}, shooter_ = {};
+        people_.clear(), car_ = {}, truck_ = {}, shooter_ = {}, thief_ = {};
     }
 
 private:
     static constexpr int kPeople = 2, kWheel = -1;
+    static constexpr Hash kGetsIn = joaat("SCRIPT_TASK_ENTER_VEHICLE"), kDrivesOff = joaat("SCRIPT_TASK_VEHICLE_DRIVE_WANDER");
 
     static bool exists(Entity one) { return one.valid() && ENTITY::DOES_ENTITY_EXIST(one); }
     static bool fights(Ped one) { return exists(one) && !ENTITY::IS_ENTITY_DEAD(one); }
@@ -90,17 +104,24 @@ private:
         return std::hypot(from.x - to.x, from.y - to.y, from.z - to.z);
     }
 
+    // The same one as before while they can, or two would run for one door.
+    Ped nearestToTruck() const {
+        if (fights(thief_)) return thief_;
+        Ped nearest;
+        for (const Ped one : people_)
+            if (fights(one) && (!nearest.valid() || awayFrom(truck_, one) < awayFrom(truck_, nearest))) nearest = one;
+        return nearest;
+    }
+
     struct Aim {
         Vehicle at;
         saltgrass::Wheels wheels;
         float away = 0;
     };
-    static Aim aimOf(Ped one, Vehicle truck, Vehicle trailer) {
-        const Vector3 place = ENTITY::GET_ENTITY_COORDS(one, TRUE), beside = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(truck, place);
-        const saltgrass::Wheels wheels = saltgrass::wheelsInSight(beside.x, beside.y, exists(trailer));
-        const Vehicle at = wheels.ofTrailer ? trailer : truck;
-        const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(at, place);
-        return {at, wheels, std::hypot(from.x - wheels.across, from.y - wheels.along)};
+    static Aim aimOf(Ped one, Vehicle trailer) {
+        const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer, ENTITY::GET_ENTITY_COORDS(one, TRUE));
+        const saltgrass::Wheels wheels = saltgrass::wheelsInSight(from.x);
+        return {trailer, wheels, std::hypot(from.x - wheels.across, from.y - wheels.along)};
     }
 
     bool hasJustShotAtTyres() {
@@ -116,29 +137,51 @@ private:
         if (const std::optional<int> tyre = saltgrass::nextTyre(aim.wheels, isBurst)) VEHICLE::SET_VEHICLE_TYRE_BURST(aim.at, *tyre, FALSE, kDamage);
     }
 
-    void order(Ped one, saltgrass::Attack what, Vehicle truck, Vehicle trailer, Ped player, bool wheelIsManned) {
-        constexpr float kRange = 120, kRuns = 2, kWheelHeight = -0.7f;
-        constexpr int kHundredPercent = 100, kPatience = 20000, kPullsOut = 8, kPassenger = 0;
+    void order(Ped one, saltgrass::Attack what, Vehicle trailer, Ped player, bool wheelIsManned) {
+        constexpr float kRange = 120, kWheelHeight = -0.7f;
+        constexpr int kHundredPercent = 100, kPassenger = 0;
         constexpr Hash kFullAuto = static_cast<Hash>(0xC6EE6B4C);
+        if (one == thief_ && what != saltgrass::Attack::TakeTruck && what != saltgrass::Attack::DriveOff) thief_ = {}, TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
         switch (what) {
-        case saltgrass::Attack::Truck: {
-            const Aim aim = aimOf(one, truck, trailer);
+        case saltgrass::Attack::Tyres: {
+            const Aim aim = aimOf(one, trailer);
             TASK::TASK_DRIVE_BY(one, Entity{}, aim.at, {aim.wheels.across, aim.wheels.along, kWheelHeight}, kRange, kHundredPercent, FALSE, kFullAuto);
             shooter_ = one;
             break;
         }
-        case saltgrass::Attack::FromTheCar:
-            if (!isGettingIn(one)) TASK::TASK_ENTER_VEHICLE(one, car_, kPatience, wheelIsManned ? kPassenger : kWheel, kRuns, kPullsOut);
+        case saltgrass::Attack::FromTheCar: getInto(one, car_, wheelIsManned ? kPassenger : kWheel); break;
+        case saltgrass::Attack::TakeTruck:
+            if (one != thief_) thief_ = one, TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
+            if (isInCar(one)) TASK::TASK_LEAVE_ANY_VEHICLE(one, 0, 0);
+            else getInto(one, truck_, kWheel);
             break;
+        case saltgrass::Attack::DriveOff: driveOff(one, hasTruck(one) ? truck_ : car_); break;
         case saltgrass::Attack::Driver:
             if (!PED::IS_PED_IN_COMBAT(one, player)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE), TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
+            break;
+        case saltgrass::Attack::Wait:
+            if (PED::IS_PED_IN_COMBAT(one, player)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
             break;
         }
     }
 
-    static bool isGettingIn(Ped one) {
+    static void getInto(Ped one, Vehicle what, int seat) {
+        constexpr float kRuns = 2;
+        constexpr int kPatience = 20000, kPullsOut = 8;
+        if (!isUnderWay(one, kGetsIn)) TASK::TASK_ENTER_VEHICLE(one, what, kPatience, seat, kRuns, kPullsOut);
+    }
+
+    static void driveOff(Ped one, Vehicle what) {
+        constexpr float kFast = 25;
+        constexpr Hash kAroundEverybody = 786468;
+        if (isUnderWay(one, kDrivesOff)) return;
+        VEHICLE::SET_VEHICLE_ENGINE_ON(what, TRUE, TRUE, FALSE);
+        TASK::TASK_VEHICLE_DRIVE_WANDER(one, what, kFast, kAroundEverybody, FALSE);
+    }
+
+    static bool isUnderWay(Ped one, Hash task) {
         constexpr int kWaiting = 0, kUnderWay = 1;
-        const int status = TASK::GET_SCRIPT_TASK_STATUS(one, joaat("SCRIPT_TASK_ENTER_VEHICLE"), TRUE);
+        const int status = TASK::GET_SCRIPT_TASK_STATUS(one, task, TRUE);
         return status == kWaiting || status == kUnderWay;
     }
 
@@ -156,8 +199,9 @@ private:
         people_.push_back(one);
     }
 
-    Vehicle car_;
-    Ped shooter_;  // at the wheels, from the car
+    Vehicle car_, truck_;
+    Ped thief_;    // takes the truck
+    Ped shooter_;  // at the tyres, from the car
     bool shot_ = false;
     double nextOrders_ = 0;
     std::vector<Ped> people_;

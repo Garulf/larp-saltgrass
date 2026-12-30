@@ -877,34 +877,22 @@ void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
         VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burstOf(rig.truck), VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
 }
 
-// Bursts one tyre after the other, to learn which numbers there are.
-void tellTyres(const char* whose, Vehicle one) {
-    std::string row;
-    for (int tyre = 0; tyre < 10; tyre++) {
-        const bool before = VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE);
-        VEHICLE::SET_VEHICLE_TYRE_BURST(one, tyre, FALSE, 1000);
-        quietly(200);
-        row += " " + std::to_string(tyre) + (before ? " was burst," : VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE) ? " bursts," : " stays whole,");
-    }
-    say("%s, tyres:%s", whose, row.c_str());
-}
-
 // Lets them attack for a second and tells what each robber did in it.
-void watchRobbers(Robbers& robbers, const Rig& rig) {
+void watchRobbers(Robbers& robbers, const Rig& rig, bool isHealed = true) {
     static saltgrass::Random random(GetTickCount64());
     std::vector<int> shots(robbers.people().size());
     int harm = 0;
     const int full = ENTITY::GET_ENTITY_HEALTH(me());
     for (const auto until = GetTickCount64() + 1000; GetTickCount64() < until; quietly(1)) {
-        robbers.attack(rig.truck, rig.trailer, me(), random, MISC::GET_GAME_TIMER() / 1000.0);
+        robbers.attack(rig.trailer, me(), false, random, MISC::GET_GAME_TIMER() / 1000.0);
         for (size_t i = 0; i < shots.size(); i++) shots[i] += PED::IS_PED_SHOOTING(robbers.people()[i]) != FALSE;
-        if (const int health = ENTITY::GET_ENTITY_HEALTH(me()); health < full) harm += full - health, ENTITY::SET_ENTITY_HEALTH(me(), full, Entity{}, FALSE, FALSE);
+        if (const int health = ENTITY::GET_ENTITY_HEALTH(me()); isHealed && health < full) harm += full - health, ENTITY::SET_ENTITY_HEALTH(me(), full, Entity{}, FALSE, FALSE);
     }
     if (harm) say("  the driver lost %d of %d health in this second", harm, full);
     for (size_t i = 0; i < shots.size(); i++) {
         const Ped one = robbers.people()[i];
         const bool dead = ENTITY::IS_ENTITY_DEAD(one);
-        say("  robber %d: %s, %.0f m off, fighting %d, frames with a shot %d, sees the driver %d, health %d, killed by %08X", static_cast<int>(i), dead ? "dead" : robbers.isAtWheel(one) ? "at the wheel" : robbers.isInCar(one) ? "in the car" : "on foot",
+        say("  robber %d: %s, %.0f m off, fighting %d, frames with a shot %d, sees the driver %d, health %d, killed by %08X", static_cast<int>(i), dead ? "dead" : robbers.hasTruck(one) ? "AT THE WHEEL OF THE TRUCK" : robbers.isAtWheel(one) ? "at the wheel" : robbers.isInCar(one) ? "in the car" : "on foot",
             apart(placeOf(one), placeOf(me())), PED::IS_PED_IN_COMBAT(one, me()), shots[i], ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(one, me(), TRUE, TRUE), ENTITY::GET_ENTITY_HEALTH(one), dead ? static_cast<unsigned>(PED::GET_PED_CAUSE_OF_DEATH(one)) : 0u);
     }
 }
@@ -946,8 +934,18 @@ bool roadAway(const saltgrass::Pad& pad, Vector3& road, float& heading) {
     return false;
 }
 
-// Robbers on an empty road at night, then the police.
-const char* risk() {
+// The driver is out of the truck, dead or alive, and they take it.
+const char* watchTheft(Robbers& robbers, const Rig& rig, bool isAlive) {
+    constexpr float kGone = 150;
+    for (int i = 0; i < 60; i++) {
+        tellRobbers(isAlive ? "left to them" : "dead", robbers, rig), watchRobbers(robbers, rig, isAlive);
+        if (robbers.haveTruck() && apart(placeOf(rig.truck), placeOf(me())) > kGone) return "the robbers drove off with the truck";
+    }
+    return "the robbers did not get away with the truck";
+}
+
+// Robbers on an empty road at night. The driver stops for them, and gets out or is KILLED.
+const char* risk(bool isKilled) {
     Rig rig;
     const saltgrass::Pad& pad = saltgrass::kSites[2].pad;
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
@@ -982,23 +980,16 @@ const char* risk() {
     }
     ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);  // what they do to the driver is counted, and healed in the same frame
     for (int i = 0; came && i < 40; i++) tellRobbers("driving", robbers, rig), watchRobbers(robbers, rig);
+    if (!came) return "no robbers came";
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
-    for (int i = 0; came && i < 35; i++) tellRobbers("standing", robbers, rig), watchRobbers(robbers, rig);
+    const auto isInTruck = [&] { return PED::IS_PED_IN_VEHICLE(me(), rig.truck, FALSE, FALSE, FALSE) != FALSE; };
+    for (int i = 0; i < (isKilled ? 6 : 25) && isInTruck(); i++) tellRobbers("standing", robbers, rig), watchRobbers(robbers, rig);
+    say("the driver is still in the truck: %d", isInTruck());
+    if (isKilled) ENTITY::SET_ENTITY_HEALTH(me(), 0, Entity{}, FALSE, FALSE);
+    else if (isInTruck()) TASK::TASK_LEAVE_ANY_VEHICLE(me(), 0, 0);
+    const char* result = watchTheft(robbers, rig, !isKilled);
     robbers.leave(), shield.hold(false, me());
-    tellTyres("the truck", rig.truck), tellTyres("the trailer", rig.trailer);
-    ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
-    for (int i = 0; i < 8; i++) quietly(1000);
-    tellCompany("they were sent off", onlookers, 100);
-
-    PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me(), 2);
-    for (int i = 0; i < 50; i++) {
-        onlookers.look(me(), 200 + i);
-        say("wanted for %d s: level %d, police see %d, in arrest %d", i, PLAYER::GET_PLAYER_WANTED_LEVEL(me()), onlookers.policeSee(), PLAYER::VI_IS_PLAYER_IN_ANY_ARREST_STATE());
-        WAIT(1000);
-    }
-    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
-    ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);
-    return "robbers and police were tried";
+    return result;
 }
 
 std::string wanted() {
@@ -1017,7 +1008,7 @@ void scriptMain() {
         _UNNAMED::VI_SET_IDLE_CAMERA_DISABLED(TRUE);  // it would look away from what the film is to show
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : test == "night" ? night() : test == "arrest" ? arrest() : test == "patrols" ? patrols() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" || test == "killed" ? risk(test == "killed") : test == "haul" ? haul() : test == "night" ? night() : test == "arrest" ? arrest() : test == "patrols" ? patrols() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);

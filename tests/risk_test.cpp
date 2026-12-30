@@ -75,38 +75,82 @@ TEST("night is from nine to five") {
 TEST("robbers who are left behind for a while give up") {
     HoldUp holdUp;
     double now = 0;
-    CHECK(!holdUp.isOver(now, 2, 400));
-    CHECK(!holdUp.isOver(now += 8, 2, 400));
-    CHECK(!holdUp.isOver(now += 1, 2, 100));
-    CHECK(!holdUp.isOver(now += 8, 2, 400));
-    CHECK(holdUp.isOver(now += 11, 2, 400));
+    CHECK(holdUp.judge(now, 2, 400, false) == Outcome::Undecided);
+    CHECK(holdUp.judge(now += 8, 2, 400, false) == Outcome::Undecided);
+    CHECK(holdUp.judge(now += 1, 2, 100, false) == Outcome::Undecided);
+    CHECK(holdUp.judge(now += 8, 2, 400, false) == Outcome::Undecided);
+    CHECK(holdUp.judge(now += 11, 2, 400, false) == Outcome::HeldOff);
 }
 
 TEST("robbers who are near never tire, and dead ones are no danger") {
     HoldUp holdUp;
-    for (double now = 0; now < 600; now += 1) CHECK(!holdUp.isOver(now, 1, 5));
-    CHECK(holdUp.isOver(600, 0, 1e6f));
+    for (double now = 0; now < 600; now += 1) CHECK(holdUp.judge(now, 1, 5, now > 300) == Outcome::Undecided);
+    CHECK(holdUp.judge(600, 0, 1e6f, false) == Outcome::HeldOff);
 }
 
-TEST("the passenger shoots at the truck while it rolls, everybody else at the driver") {
-    CHECK(attackOf({true, false, 20}, true, true, true) == Attack::Truck);
-    CHECK(attackOf({true, false, 20}, false, true, true) == Attack::Driver);
-    CHECK(attackOf({true, true, 20}, true, true, true) == Attack::Driver);
-    CHECK(attackOf({false, false, 20}, true, true, false) == Attack::Driver);
+TEST("a truck is stolen once it has been far away for a while, and a chase keeps it open") {
+    HoldUp holdUp;
+    CHECK(holdUp.judge(0, 1, 290, true) == Outcome::Undecided);
+    CHECK(holdUp.judge(1, 1, 310, true) == Outcome::Undecided);
+    CHECK(holdUp.judge(5, 1, 250, true) == Outcome::Undecided);
+    CHECK(holdUp.judge(6, 1, 310, true) == Outcome::Undecided);
+    CHECK(holdUp.judge(17, 1, 400, true) == Outcome::Stolen);
+}
+
+namespace {
+constexpr Robber kPassenger{.inCar = true, .away = 20}, kChauffeur{.inCar = true, .atWheel = true, .away = 20}, kOnFoot{.away = 20};
+constexpr Prey kRolling{.rolls = true}, kStanding{}, kLeft{.isManned = false}, kFoughtFor{.isManned = false, .resists = true};
+constexpr Prey kTaken{.isManned = false, .isTaken = true};
+
+Robber thief(Robber one) { return one.isThief = true, one; }
+}  // namespace
+
+TEST("they shoot at the driver they see, and else the passenger at the tyres of the rolling trailer") {
+    Robber seeing = kPassenger;
+    seeing.seesDriver = true;
+    CHECK(attackOf(seeing, kRolling, true, true) == Attack::Driver);
+    CHECK(attackOf(kPassenger, kRolling, true, true) == Attack::Tyres);
+    CHECK(attackOf(kPassenger, {.rolls = true, .hasTrailer = false}, true, true) == Attack::Driver);
+    CHECK(attackOf(kPassenger, kStanding, true, true) == Attack::Driver);
+    CHECK(attackOf(kChauffeur, kRolling, true, true) == Attack::Driver);
+    CHECK(attackOf(kOnFoot, kRolling, true, false) == Attack::Driver);
 }
 
 TEST("a robber left behind takes the car again, while it drives") {
-    CHECK(attackOf({false, false, 60}, true, true, false) == Attack::FromTheCar);
-    CHECK(attackOf({false, false, 60}, true, false, false) == Attack::Driver);
-    CHECK(attackOf({true, false, 60}, true, true, false) == Attack::FromTheCar);
-    CHECK(attackOf({true, true, 200}, true, true, true) == Attack::Driver);
+    const Robber behind{.away = 60};
+    CHECK(attackOf(behind, kRolling, true, false) == Attack::FromTheCar);
+    CHECK(attackOf(behind, kRolling, false, false) == Attack::Driver);
+    CHECK(attackOf(kPassenger, kRolling, true, false) == Attack::FromTheCar);
+    CHECK(attackOf(kChauffeur, kRolling, true, true) == Attack::Driver);
 }
 
-TEST("from behind the trailer's wheels are shot at, from beside the truck's") {
-    CHECK(wheelsInSight(3, -20, true).ofTrailer);
-    CHECK(!wheelsInSight(3, -20, false).ofTrailer);
-    CHECK(!wheelsInSight(-3, -2, true).ofTrailer);
-    CHECK(wheelsInSight(-3, -2, true).across < 0 && wheelsInSight(3, -2, true).across > 0);
+TEST("one of them takes the truck once the driver is out of it and it stands") {
+    for (const Robber& one : {kPassenger, kChauffeur, kOnFoot}) {
+        CHECK(attackOf(thief(one), kLeft, true, true) == Attack::TakeTruck);
+        CHECK(attackOf(thief(one), kFoughtFor, false, false) == Attack::TakeTruck);
+        CHECK(attackOf(thief(one), kStanding, true, true) == Attack::Driver);
+        CHECK(attackOf(thief(one), {.rolls = true, .isManned = false}, true, true) != Attack::TakeTruck);
+        CHECK(attackOf(thief(one), {.drives = false, .isManned = false}, true, true) == Attack::Driver);
+    }
+}
+
+TEST("whoever has the truck drives off with it, whatever else happens") {
+    Robber driver = thief(kOnFoot);
+    driver.hasTruck = true;
+    for (Prey truck : {kTaken, kRolling, kFoughtFor}) CHECK(attackOf(driver, truck, true, true) == Attack::DriveOff);
+}
+
+TEST("the other one leaves a driver alone who gives the truck up, and goes along once they have it") {
+    CHECK(attackOf(kOnFoot, kLeft, true, false) == Attack::FromTheCar);
+    CHECK(attackOf(kChauffeur, kLeft, true, true) == Attack::Wait);
+    CHECK(attackOf(kChauffeur, kTaken, true, true) == Attack::DriveOff);
+    CHECK(attackOf(kPassenger, kTaken, true, true) == Attack::Wait);
+    CHECK(attackOf(kOnFoot, kLeft, false, false) == Attack::Wait);
+}
+
+TEST("the other one goes for a driver who fights for the truck") {
+    CHECK(attackOf(kOnFoot, kFoughtFor, true, false) == Attack::Driver);
+    CHECK(attackOf(kChauffeur, {.isManned = false, .isTaken = true, .resists = true}, true, true) == Attack::Driver);
 }
 
 TEST("a shot bursts a tyre more often from close by, and never from far off") {
@@ -115,19 +159,12 @@ TEST("a shot bursts a tyre more often from close by, and never from far off") {
     CHECK(burstChance(60) == 0);
 }
 
-TEST("a truck's tyres burst on the side that is shot at, one after the other from the rear") {
-    int burst = 9;
-    const auto isBurst = [&](int tyre) { return tyre >= burst; };
-    for (const int tyre : {4, 2, 0}) CHECK(nextTyre(wheelsInSight(-3, -2, true), isBurst) == tyre), burst = tyre;
-    CHECK(!nextTyre(wheelsInSight(-3, -2, true), isBurst));
-    CHECK(nextTyre(wheelsInSight(3, -2, true), [](int) { return false; }) == 5);
-}
-
-TEST("a trailer has two tyres to burst on each side") {
-    CHECK(nextTyre(wheelsInSight(-3, -20, true), [](int) { return false; }) == 2);
-    CHECK(nextTyre(wheelsInSight(3, -20, true), [](int) { return false; }) == 3);
-    CHECK(nextTyre(wheelsInSight(3, -20, true), [](int tyre) { return tyre == 3; }) == 5);
-    CHECK(!nextTyre(wheelsInSight(3, -20, true), [](int tyre) { return tyre == 3 || tyre == 5; }));
+TEST("the trailer has two tyres to burst on each side") {
+    CHECK(wheelsInSight(-3).across < 0 && wheelsInSight(3).across > 0);
+    CHECK(nextTyre(wheelsInSight(-3), [](int) { return false; }) == 2);
+    CHECK(nextTyre(wheelsInSight(3), [](int) { return false; }) == 3);
+    CHECK(nextTyre(wheelsInSight(3), [](int tyre) { return tyre == 3; }) == 5);
+    CHECK(!nextTyre(wheelsInSight(3), [](int tyre) { return tyre == 3 || tyre == 5; }));
 }
 
 TEST("whoever is held up is a victim until a while after it, unless they fight back or haul something illegal") {
@@ -136,7 +173,7 @@ TEST("whoever is held up is a victim until a while after it, unless they fight b
     victim.heldUp(10, false, false);
     CHECK(victim.isOne(10) && victim.isOne(35) && !victim.isOne(45));
     victim.heldUp(50, true, false);
-    CHECK(!victim.isOne(50));
+    CHECK(!victim.isOne(50) && victim.hasFought());
     victim.heldUp(51, false, false);
     CHECK(!victim.isOne(51));
     Victim smuggler;

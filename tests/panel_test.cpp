@@ -90,7 +90,7 @@ TEST("the dispatcher has a message for everything that happens, short enough for
     Haul haul;
     haul.accept(kJob, {{4000, 0}, 270}, {});
     for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp, Event::TruckStopped, Event::RunningLate, Event::Noticed, Event::Rumbled,
-                          Event::PoliceLost, Event::Seized, Event::Ambushed, Event::RobbersGone, Event::Robbed}) {
+                          Event::PoliceLost, Event::Seized, Event::Ambushed, Event::RobbersGone, Event::Robbed, Event::Stolen}) {
         const size_t size = dispatch(e, haul, kYards).size();
         CHECK(size > 10 && size <= kTwoLines);
     }

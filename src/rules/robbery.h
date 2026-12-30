@@ -2,7 +2,6 @@
 #pragma once
 #include <algorithm>
 #include <optional>
-#include <span>
 
 #include "random.h"
 
@@ -24,32 +23,43 @@ inline bool strikes(const Road& road, float step, Random& random) {
     return random.chance(step / metresPerHoldUp * (road.illegal ? 1.5 : 1));
 }
 
-enum class Attack { Driver, Truck, FromTheCar };
+enum class Attack { Driver, Tyres, FromTheCar, TakeTruck, DriveOff, Wait };
 
 struct Robber {
-    bool inCar = false, atWheel = false;
+    bool inCar = false, atWheel = false, seesDriver = false;
+    bool isThief = false, hasTruck = false;  // the one to take the truck, and whether they sit at its wheel
     float away = 0;  // from the driver
 };
 
-// What a robber does next: from the car the passenger shoots the rolling truck, on foot everybody goes for the driver.
-// Whoever is left behind takes the car again, and its wheel when nobody alive is there.
-constexpr Attack attackOf(const Robber& robber, bool truckRolls, bool carDrives, bool wheelIsManned) {
+struct Prey {
+    bool rolls = false, drives = true, hasTrailer = true;
+    bool isManned = true, isTaken = false;  // the driver sits in it, or a robber does
+    bool resists = false;  // the driver has fought back
+};
+
+// What a robber does next. They want the truck, and the driver out of it, dead or alive. Whoever leaves it to them is left alone.
+constexpr Attack attackOf(const Robber& robber, const Prey& truck, bool carDrives, bool wheelIsManned) {
     constexpr float kLeftBehind = 35;
+    if (robber.hasTruck) return Attack::DriveOff;
+    if (!truck.isManned && !truck.isTaken && !truck.rolls && truck.drives && robber.isThief) return Attack::TakeTruck;
+    if (robber.inCar && !robber.atWheel && !wheelIsManned && carDrives) return Attack::FromTheCar;
+    if (!truck.isManned && !truck.resists && truck.drives) {
+        if (!robber.inCar && carDrives) return Attack::FromTheCar;
+        return truck.isTaken && robber.atWheel ? Attack::DriveOff : Attack::Wait;
+    }
     if (!carDrives) return Attack::Driver;
-    if (robber.inCar && !robber.atWheel) return !wheelIsManned ? Attack::FromTheCar : truckRolls ? Attack::Truck : Attack::Driver;
+    if (robber.inCar && !robber.atWheel && truck.rolls && truck.hasTrailer && !robber.seesDriver) return Attack::Tyres;
     return !robber.inCar && robber.away > kLeftBehind ? Attack::FromTheCar : Attack::Driver;
 }
 
 struct Wheels {
-    bool ofTrailer = false;
-    float across = 0, along = 0;  // from the middle of the truck or the trailer
+    float across = 0, along = 0;  // from the middle of the trailer
 };
 
-// The rear wheels that a robber can see, ACROSS and ALONG the truck from its middle. From behind, the trailer covers those of the truck.
-constexpr Wheels wheelsInSight(float across, float along, bool hasTrailer) {
-    constexpr float kBeside = -6, kHalfWidth = 1.1f, kTruckAxle = -2.4f, kTrailerAxle = -4.8f;
-    const bool ofTrailer = hasTrailer && along < kBeside;
-    return {ofTrailer, across < 0 ? -kHalfWidth : kHalfWidth, ofTrailer ? kTrailerAxle : kTruckAxle};
+// The trailer's rear wheels on the side of somebody who is ACROSS metres to the right of its middle. Those of the truck are spared: it has to drive.
+constexpr Wheels wheelsInSight(float across) {
+    constexpr float kHalfWidth = 1.1f, kAxle = -4.8f;
+    return {across < 0 ? -kHalfWidth : kHalfWidth, kAxle};
 }
 
 // The chance that a shot at a tyre AWAY metres off bursts it.
@@ -58,24 +68,28 @@ constexpr float burstChance(float away) {
     return kBest * std::clamp((kTooFar - away) / (kTooFar - kClose), 0.0f, 1.0f);
 }
 
-// The game's number of the tyre at WHEELS that bursts next, from the rear to the front.
+// The game's number of the trailer's tyre at WHEELS that bursts next.
 template <typename IsBurst>
 std::optional<int> nextTyre(const Wheels& wheels, IsBurst isBurst) {
-    constexpr int kOfTruck[] = {4, 2, 0}, kOfTrailer[] = {2, 4};  // on the left; the one on the right comes after it
-    for (const int left : wheels.ofTrailer ? std::span<const int>(kOfTrailer) : std::span<const int>(kOfTruck))
+    for (const int left : {2, 4})  // the one on the right comes after it
         if (const int tyre = left + (wheels.across < 0 ? 0 : 1); !isBurst(tyre)) return tyre;
     return std::nullopt;
 }
 
-// Robbers are after the driver's life and the truck. They stop when they can't any more, or when they have lost sight of the driver for a while.
+enum class Outcome { Undecided, HeldOff, Stolen };
+
+// Robbers stop when they can't any more, or when they have been far from the driver for a while: with the truck or without it.
 class HoldUp {
 public:
-    bool isOver(double now, int robbers, float away) {
+    // AWAY is how far the truck is once they have it, and else the nearest of them.
+    Outcome judge(double now, int robbers, float away, bool haveTruck) {
         constexpr float kLost = 300;
         constexpr double kGiveUpAfter = 10;
         if (away <= kLost) farSince_.reset();
         else if (!farSince_) farSince_ = now;
-        return robbers == 0 || (farSince_ && now - *farSince_ >= kGiveUpAfter);
+        if (robbers == 0) return Outcome::HeldOff;
+        if (!farSince_ || now - *farSince_ < kGiveUpAfter) return Outcome::Undecided;
+        return haveTruck ? Outcome::Stolen : Outcome::HeldOff;
     }
 
 private:
@@ -91,6 +105,7 @@ public:
         until_ = fought_ || isIllegal ? 0 : now + kReportsTake;
     }
     bool isOne(double now) const { return now < until_; }
+    bool hasFought() const { return fought_; }
 
 private:
     bool fought_ = false;

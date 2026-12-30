@@ -134,7 +134,7 @@ private:
         rig_.release();
         rig_.read(world_);
         if (!haul_.accept(contract, site(contract.to).pad.bay, world_)) return;
-        board_.clear(), hadRobbers_ = false, robbedAt_ = 0;
+        board_.clear(), robbers_.leave(), hadRobbers_ = false, robbedAt_ = 0;
         log("Dispatch: " + assignment(contract, yards_));
         aim();
     }
@@ -200,17 +200,18 @@ private:
         lastBlocked_ = now_;
     }
 
-    // At most one hold-up in a haul. It ends with the robbers, the driver or the truck.
+    // At most one hold-up in a haul. They go on when the driver is dead: then the truck is theirs.
     void meetRobbers() {
         if (rig_.drives()) trail_.pass(rig_.spot());
         if (robbers_.areHere()) {
             const Ped player = PLAYER::PLAYER_PED_ID();
-            const auto [robbers, away] = robbers_.look(player);
-            const bool isOver = holdUp_.isOver(now_, robbers, away);
+            const auto [robbers, away, haveTruck] = robbers_.look(player);
+            const Outcome outcome = holdUp_.judge(now_, robbers, away, haveTruck);
             victim_.heldUp(now_, isViolent_, cargoOf(haul_.contract()).illegal);
-            if (isOver && haul_.running()) haul_.ambushEnded();
-            if (isOver || !haul_.running()) robbers_.leave();
-            else robbers_.attack(rig_.truck(), rig_.trailer(), player, random_, now_);
+            if (outcome == Outcome::Stolen) haul_.truckStolen();
+            if (outcome == Outcome::HeldOff && haul_.running()) haul_.ambushEnded();
+            if (outcome != Outcome::Undecided || !(haul_.running() || world_.died)) robbers_.leave();
+            else robbers_.attack(rig_.trailer(), player, victim_.hasFought(), random_, now_);
             return;
         }
         const float hauled = haul_.metresHauled(), step = hauled - std::exchange(robbedAt_, hauled);

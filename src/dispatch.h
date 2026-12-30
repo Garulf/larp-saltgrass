@@ -31,9 +31,10 @@ inline std::string dispatch(Event event, const Haul& haul, const std::vector<Yar
         case Event::Rumbled: return "They ran your plates. Lose them before you go to the yard.";
         case Event::PoliceLost: return "You're clear. " + to + " will open up for you.";
         case Event::Seized: return "The police have the load. We never talked.";
-        case Event::Ambushed: return "Someone's after that load. Don't stop for them.";
+        case Event::Ambushed: return "Someone's after your truck. Don't stop for them.";
         case Event::RobbersGone: return "They've given up. That's worth something extra.";
-        case Event::Robbed: return "They got the load. Get yourself patched up.";
+        case Event::Robbed: return "They got the truck and the load. Get yourself patched up.";
+        case Event::Stolen: return "They got away with the truck and the load. The haul is off.";
         case Event::GaveUp: return "All right, I'll find someone else for it.";
     }
     return {};

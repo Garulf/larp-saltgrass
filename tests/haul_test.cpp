@@ -205,6 +205,13 @@ TEST("robbers who kill the driver have the load, any other death leaves an hones
     }
 }
 
+TEST("a stolen truck ends the haul, once") {
+    Drive d;
+    d.hookUp(), d.driveTo(500), d.haul.ambush(), d.haul.truckStolen(), d.haul.truckStolen(), d.tick();
+    CHECK(d.haul.stage() == Stage::Failed && d.heard(Event::Stolen));
+    CHECK(!d.heard(Event::RobbersGone));
+}
+
 TEST("a truck that no longer drives can be replaced") {
     Drive d;
     d.hookUp(), d.driveTo(500);

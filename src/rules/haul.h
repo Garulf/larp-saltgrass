@@ -25,7 +25,7 @@ struct World {
 };
 
 enum class Stage { Board, ToYard, Hooked, Loose, AtBay, Paid, Failed };
-enum class Event { TrailerHooked, TrailerLoose, TrailerLost, TruckLost, ReachedBay, GettingTired, WornOut, Delivered, GaveUp, TruckStopped, RunningLate, Noticed, Rumbled, PoliceLost, Seized, Ambushed, RobbersGone, Robbed };
+enum class Event { TrailerHooked, TrailerLoose, TrailerLost, TruckLost, ReachedBay, GettingTired, WornOut, Delivered, GaveUp, TruckStopped, RunningLate, Noticed, Rumbled, PoliceLost, Seized, Ambushed, RobbersGone, Robbed, Stolen };
 
 class Haul {
 public:
@@ -45,6 +45,7 @@ public:
     // Robbers have come, and later how it ended.
     void ambush() { ambush_ = Ambush::UnderAttack, events_.push_back(Event::Ambushed); }
     void ambushEnded() { ambush_ = Ambush::HeldOff, events_.push_back(Event::RobbersGone); }
+    void truckStolen() { if (running()) become(Stage::Failed, Event::Stolen); }
 
     void tick(const World& world) {
         if (running()) advance(world);
