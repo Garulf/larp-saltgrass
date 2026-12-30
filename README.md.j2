@@ -1,0 +1,51 @@
+{% extends "base.md.j2" %}
+
+{% block install %}
+## Install
+
+You need ViceHook 0.32 or newer. The red dot on the app's tile needs 0.33.
+
+Copy `Saltgrass.asi` into the `mods` folder beside `larp.exe` and start the game. The app is on the phone's home screen.
+{% endblock %}
+
+{% block usage %}
+## How a haul goes
+
+1. Open Saltgrass Freight on the phone near one of its five yards and pick a load. Flatbed loads come full, three quarters, half, or as half of two different loads.
+2. A tractor and a loaded trailer wait in the yard. Back up to the trailer to hook it.
+3. Drive it over. The map shows the way until you can see the yard. Gates and barriers open for you, and nobody there minds you.
+4. Back the trailer in between the cones, or let the crew park it from the phone. Parking it yourself pays extra.
+5. The pay slip is on the phone. Damaged cargo, a late arrival and driving worn out cost money.
+
+There is nothing extra on the screen while you drive. The dispatcher writes, and the phone buzzes.
+
+Reputation opens better paid loads. Long hauls pay a quarter more. Loads that are off the books pay almost double, but police who see you for a while get suspicious.
+
+On empty roads at night, robbers may come after you. They shoot at your tires, block the road and drag you out of the cab. If you die, the load is lost.
+
+## Settings
+
+`Saltgrass.ini` beside the plugin. All keys are optional.
+
+```ini
+[hauls]
+illegal=1          ; 0: no loads that are off the books
+robberies=1        ; 0: nobody holds you up
+longest_miles=0    ; 0: no limit
+
+[map]
+yards=1            ; 0: no markers for the yards
+```
+{% endblock %}
+
+{% block extra %}
+## Build
+
+`build.sh` makes `build/Saltgrass.asi` and `build/Probe.asi`, the plugin for tests in the game. It uses mingw-w64, or the compiler named in `CROSS`. `test.sh` runs the unit tests, which don't need the game.
+
+- `src/rules`: the job's rules, without any call into the game
+- `src/game`: everything that calls the game
+- `pages`: the phone app's layout
+
+ViceHook's SDK is in `sdk`; its licence is in `LICENSES`.
+{% endblock %}

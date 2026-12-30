@@ -21,3 +21,8 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+  - repo: https://github.com/Garulf/readwright
+    rev: v0.3.0
+    hooks:
+      - id: readwright-check
+        stages: [pre-push]
