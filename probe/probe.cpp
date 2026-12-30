@@ -12,6 +12,7 @@
 
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
+#include "game/freight.h"
 #include "game/gate_finder.h"
 #include "game/model.h"
 #include "game/onlookers.h"
@@ -20,6 +21,7 @@
 #include "places.h"
 #include "name64.h"
 #include "rules/pad.h"
+#include "rules/share.h"
 #include "yards.h"
 
 namespace {
@@ -558,10 +560,6 @@ struct GameLoad {
     Hash set;
     const char* what;
 };
-constexpr GameLoad kDeckLoads[] = {
-    {0x37124911, "roof tiles"}, {0xEDCD3328, "wooden crates"}, {0x7D42D569, "pallets of boxes"}, {0x8E6F77C2, "plywood"}, {0x6DF97B61, "concrete pipes"},
-    {0x62729C75, "cable spools"}, {0xEFBB3A5C, "boxes"}, {0x2B8FB20C, "roof tiles and cement"}, {0x7D62A37F, "pipes and boxes"}, {0xC7576875, "tyres"},
-};
 constexpr GameLoad kFrameLoads[] = {
     {0x24C9D66D, "container"}, {0x3D628E57, "container Bilgeco"}, {0xB7DE7B59, "container Jetsam"}, {0x1302B19C, "container Navitrak"}, {0x84E5209F, "container 01d"},
 };
@@ -585,96 +583,27 @@ void showLoad(Vehicle trailer, const GameLoad& load) {
     say("%s: loaded %d after %d ms, sets on the trailer %d, all there %d", load.what, isThere, waited * 100, setsOn(trailer), _UNNAMED::VI_ARE_VEHICLE_PROP_SETS_LOADED(trailer));
 }
 
-bool putSet(Vehicle trailer, Hash set) {
-    PROPSET::_REQUEST_PROP_SET_2(set);
-    for (int i = 0; i < 50 && !PROPSET::_HAS_PROP_SET_LOADED_2(set); i++) quietly(100);
-    PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer, set);
-    lookFromCab(0, 1500);
-    return PROPSET::_HAS_PROP_SET_LOADED_2(set) != FALSE;
-}
-
-std::vector<Entity> liveSets(Vehicle trailer) {
-    std::vector<Entity> sets;
-    for (int i = 0; i < setsOn(trailer); i++)
-        if (const Entity set = PROPSET::_GET_VEHICLE_PROP_SET(trailer, i); set.valid()) sets.push_back(set);
-    return sets;
-}
-
-struct Piece {
-    Entity thing;
-    Vector3 at;  // on the trailer
-};
-
-// The set gives numbers, and another function the things behind them.
-std::vector<Piece> piecesOf(Vehicle trailer, Entity set) {
-    const int items = ITEMSET::CREATE_ITEMSET(TRUE);
-    const int told = PROPSET::_GET_ENTITIES_FROM_PROP_SET(set, items, 0, FALSE, FALSE), size = ITEMSET::GET_ITEMSET_SIZE(items);
-    std::vector<Piece> pieces;
-    int numbers = 0, swapped = 0;
-    for (int i = 0; i < size; i++) {
-        int item = ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i, items);
-        if (!item) item = ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(items, i), swapped += item != 0;
-        numbers += item != 0;
-        Entity thing = item ? MISC::_GET_OBJECT_FROM_INDEXED_ITEM(item) : Entity{};
-        if (!thing.valid() || !ENTITY::DOES_ENTITY_EXIST(thing)) continue;
-        pieces.push_back({thing, ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer, placeOf(thing))});
-    }
-    ITEMSET::DESTROY_ITEMSET(items);
-    say("told %d, in the set %d, numbers %d (%d the other way round), things %d", told, size, numbers, swapped, static_cast<int>(pieces.size()));
-    std::string where;
-    for (const Piece& piece : pieces) {
-        char one[32];
-        std::snprintf(one, sizeof(one), " %08X:%.1f", static_cast<unsigned>(model::of(piece.thing) >> 32), piece.at.y);
-        where += one;
-    }
-    for (size_t i = 0; i < where.size(); i += 200) say("pieces%s", where.substr(i, 200).c_str());
-    return pieces;
-}
-
-int stillThere(const std::vector<Piece>& pieces) {
-    return static_cast<int>(std::count_if(pieces.begin(), pieces.end(), [](const Piece& piece) { return ENTITY::DOES_ENTITY_EXIST(piece.thing) != FALSE; }));
-}
-
-// Takes away the pieces behind the line, or those before it, and gives the rest.
-std::vector<Piece> keepHalf(const char* what, Vehicle trailer, bool front) {
-    const std::vector<Entity> sets = liveSets(trailer);
-    if (sets.empty()) return say("%s: no set", what), std::vector<Piece>{};
-    std::vector<Piece> kept, gone;
-    for (const Piece& piece : piecesOf(trailer, sets.back())) ((piece.at.y >= 0) == front ? kept : gone).push_back(piece);
-    for (Piece& piece : gone) {
-        Entity one = piece.thing;
-        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(one, TRUE, TRUE), ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
-    }
-    quietly(300);
-    say("%s: kept %d, there %d; taken away %d, still there %d", what, static_cast<int>(kept.size()), stillThere(kept), static_cast<int>(gone.size()), stillThere(gone));
-    return kept;
-}
-
-// Can a load be cut to half, and can what is left stay when a second one comes?
-void tryMixing(Vehicle trailer, float ground) {
-    constexpr Hash kTiles = 0x37124911, kCrates = 0xEDCD3328, kSpools = 0x62729C75;
-    clearSets(trailer), putSet(trailer, kTiles);
-    keepHalf("half the tiles", trailer, true);
-    lookFromCab(0, 4000), tellDeck(trailer, ground);
-
-    clearSets(trailer), putSet(trailer, kCrates);
-    const std::vector<Piece> crates = keepHalf("crates in front", trailer, true);
-    const float ahead = ENTITY::GET_ENTITY_HEADING(trailer);
-    for (const Piece& piece : crates) {
-        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(piece.thing, TRUE, TRUE);
-        const float turn = std::remainder(ENTITY::GET_ENTITY_HEADING(piece.thing) - ahead, 6.2831853f);
-        ENTITY::DETACH_ENTITY(piece.thing, FALSE, FALSE);
-        ENTITY::ATTACH_ENTITY_TO_ENTITY(piece.thing, trailer, 0, piece.at, {0, 0, turn}, FALSE, FALSE, TRUE, FALSE, 2);
-    }
-    lookFromCab(0, 3000);
-    say("crates held by the trailer: %d", stillThere(crates));
-    putSet(trailer, kSpools);
-    keepHalf("spools behind", trailer, false);
-    say("crates with the spools: %d", stillThere(crates));
-    lookFromCab(0, 5000), tellDeck(trailer, ground);
-    for (const Piece& piece : crates) {
-        Entity one = piece.thing;
-        if (ENTITY::DOES_ENTITY_EXIST(one)) ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
+// Every load that can be cut, at three quarters and at half, then mixes, all put on by the job's own code.
+void tryAmounts(Vehicle trailer, float ground) {
+    using namespace saltgrass;
+    Freight freight;
+    const auto put = [&](const Contract& contract) {
+        clearSets(trailer);
+        freight.order(trailer, *loadOf(contract, Built::Deck));
+        const int began = MISC::GET_GAME_TIMER();
+        int took = 0;
+        while (!freight.isDone() && took < 20000) lookFromCab(0, 100), freight.tend(MISC::GET_GAME_TIMER() / 1000.0), took = MISC::GET_GAME_TIMER() - began;
+        lookFromCab(0, 2500);
+        say("%s, %d quarters: done %d after %d ms, pieces %s", freightOf(contract).c_str(), contract.quarters, freight.isDone(), took, freight.told().c_str());
+        tellDeck(trailer, ground);
+        freight.clear();
+    };
+    for (int cargo = 0; cargo < static_cast<int>(std::size(kCargo)); cargo++) {
+        const Contract full{cargo, 0, 1, 4000, 50000, 600};
+        if (!canShare(full)) continue;
+        put(withAmount(full, 3)), put(withAmount(full, 2));
+        const std::vector<Contract> mixes = mixesOf(full, kReputationPerRank * kHighestRank);
+        put(mixes[static_cast<size_t>(cargo) % mixes.size()]);
     }
 }
 
@@ -704,8 +633,8 @@ const char* goods() {
         Vehicle& kept = beams > kDeck ? deck : frame;
         if (kept.valid()) { remove(one); continue; }
         kept = one;
-        for (const GameLoad& load : beams > kDeck ? std::vector<GameLoad>(std::begin(kDeckLoads), std::end(kDeckLoads)) : std::vector<GameLoad>(std::begin(kFrameLoads), std::end(kFrameLoads))) showLoad(one, load);
-        if (beams > kDeck) tryMixing(one, pad.height);
+        if (beams <= kDeck) for (const GameLoad& load : kFrameLoads) showLoad(one, load);
+        if (beams > kDeck) tryAmounts(one, pad.height);
         ENTITY::SET_ENTITY_COORDS(one, kFar, FALSE, FALSE, FALSE, TRUE, 0);
         remove(one);
     }
@@ -895,6 +824,7 @@ void scriptMain() {
     const std::string test = wanted();
     const char* reason = "the game was not playable within 10 minutes";
     if (waitUntilPlayable()) {
+        _UNNAMED::VI_SET_IDLE_CAMERA_DISABLED(TRUE);  // it would look away from what the film is to show
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
         reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : "Probe.txt names no test";

@@ -24,7 +24,7 @@ TEST("every cargo has a load on the trailer that carries it, and none on another
         const bool isFlat = kCargo[cargo].body == Body::Flatbed;
         CHECK(loadOf(contract, isFlat ? Built::Deck : Built::Frame).has_value());
         CHECK(!loadOf(contract, isFlat ? Built::Frame : Built::Deck) && !loadOf(contract, Built::Box));
-        if (isFlat) decks.insert(*loadOf(contract, Built::Deck));
+        if (isFlat) decks.insert(loadOf(contract, Built::Deck)->front);
     }
     CHECK(decks.size() == 8);
 }

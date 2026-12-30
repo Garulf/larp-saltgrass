@@ -8,13 +8,14 @@
 namespace saltgrass {
 
 inline std::string assignment(const Contract& contract, const std::vector<Yard>& yards) {
-    std::string cargo = cargoOf(contract).name;
+    std::string cargo = freightOf(contract);
     cargo[0] = static_cast<char>(cargo[0] | 0x20);
-    return "Dispatch: A load of " + cargo + " is waiting at " + nameOf(yards, contract.from) + ", going to " + nameOf(yards, contract.to) + ".";
+    const char* amount = contract.quarters == 2 ? "Half a load of " : contract.quarters == 3 ? "Three quarters of a load of " : "A load of ";
+    return std::string("Dispatch: ") + amount + cargo + " is waiting at " + nameOf(yards, contract.from) + ", going to " + nameOf(yards, contract.to) + ".";
 }
 
 inline std::string dispatch(Event event, const Haul& haul, const std::vector<Yard>& yards) {
-    const std::string cargo = cargoOf(haul.contract()).name, to = nameOf(yards, haul.contract().to);
+    const std::string cargo = freightOf(haul.contract()), to = nameOf(yards, haul.contract().to);
     switch (event) {
         case Event::TrailerHooked: return "Dispatch: You're hooked up. " + cargo + " for " + to + ". Easy on the brakes.";
         case Event::TrailerLoose: return "Dispatch: Your trailer's off. Back up to it, I'll hold the slot.";

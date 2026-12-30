@@ -1,5 +1,6 @@
 // The words of the panel in the cab.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -7,6 +8,7 @@
 #include <vector>
 
 #include "rules/haul.h"
+#include "rules/share.h"
 
 namespace saltgrass {
 
@@ -52,6 +54,24 @@ inline Panel boardPanel(const std::vector<Contract>& board, const std::vector<Ya
     return panel;
 }
 
+inline std::string tons(const Contract& contract) {
+    constexpr float kShortTonsPerTonne = 1.1023f;
+    return std::to_string(std::lround(tonnesOf(contract) * kShortTonsPerTonne)) + " tons";
+}
+
+inline std::string lowered(std::string words) { return words[0] = static_cast<char>(words[0] | 0x20), words; }
+
+inline Panel counterPanel(const Counter& counter, const std::vector<Contract>& board, const std::vector<Yard>& yards, int reputation, int chosen, Marks marks = Marks::Shown) {
+    if (counter.step() == Counter::Step::Board) return boardPanel(board, yards, chosen, marks);
+    const std::string cargo = cargoOf(counter.picked()).name;
+    const bool isMix = counter.step() == Counter::Step::Behind;
+    Panel panel{isMix ? "Behind the " + lowered(cargo) : cargo, {}, chosen};
+    for (const Contract& c : counter.choices(board, reputation))
+        panel.lines.push_back({isMix ? behindOf(c)->name : c.quarters == 4 ? "Full load" : c.quarters == 3 ? "Three quarters" : "Half a load", dollars(c.payCents), tons(c)});
+    if (counter.offersMix(reputation)) panel.lines.push_back({"Half, and more behind", {}, "A second load on the back half"});
+    return panel;
+}
+
 inline std::string nextStep(const Haul& haul, const std::vector<Yard>& yards) {
     const std::string& to = nameOf(yards, haul.contract().to);
     if (haul.isHunted()) return "Lose the police before you go to " + to + ".";
@@ -72,7 +92,7 @@ inline std::string suspicion(const Haul& haul) {
 }
 
 inline Panel haulPanel(const Haul& haul, const World& world, const std::vector<Yard>& yards) {
-    Panel panel{cargoOf(haul.contract()).name, {{nextStep(haul, yards), {}, {}}}};
+    Panel panel{freightOf(haul.contract()), {{nextStep(haul, yards), {}, {}}}};
     if (!haul.running()) return panel;
     panel.lines.push_back({"Cargo", std::to_string(haul.condition()) + "%", {}});
     panel.lines.push_back({"Time", clock(haul.secondsLeft(world)), {}});
@@ -86,7 +106,7 @@ inline Panel haulMenuPanel(int chosen) { return {"Saltgrass Freight", {{"Keep ha
 
 inline Panel slipPanel(const Haul& haul) {
     const PaySlip& slip = haul.slip();
-    Panel panel{"Pay slip", {{cargoOf(haul.contract()).name, dollars(slip.base), miles(haul.metresHauled())}}};
+    Panel panel{"Pay slip", {{freightOf(haul.contract()), dollars(slip.base), miles(haul.metresHauled())}}};
     const auto line = [&](const char* what, int cents) {
         if (cents) panel.lines.push_back({what, (cents > 0 ? "+" : "") + dollars(cents), {}});
     };

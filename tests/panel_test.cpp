@@ -94,3 +94,9 @@ TEST("the dispatcher has a line for everything that happens") {
     for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp, Event::Rumbled, Event::PoliceLost, Event::Seized, Event::Ambushed, Event::RobbersGone, Event::Robbed})
         CHECK(dispatch(e, haul, kYards).starts_with("Dispatch: "));
 }
+
+TEST("the dispatcher says how much of a load waits, and names both of a mix") {
+    const Contract tiles{1, 0, 1, 4000, 50000, 600};
+    CHECK(assignment(withAmount(tiles, 2), kYards).find("Half a load of roof tiles") != std::string::npos);
+    CHECK(assignment(withBehind(tiles, 3), kYards).find("A load of tiles and reels") != std::string::npos);
+}

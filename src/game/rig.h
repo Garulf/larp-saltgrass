@@ -6,6 +6,7 @@
 #include <string>
 
 #include "coupler.h"
+#include "game/freight.h"
 #include "game/model.h"
 #include "rules/haul.h"
 #include "rules/load.h"
@@ -55,19 +56,15 @@ public:
             const bool isUpright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
             const saltgrass::Built built = saltgrass::builtAs(scan(made, pad.height));
             if (!isUpright || (i < kTries - 1 && !saltgrass::carries(built, cargoOf(contract).body))) { remove(made); continue; }
-            load_ = saltgrass::loadOf(contract, built);
+            if (const auto filling = saltgrass::loadOf(contract, built)) freight_.order(made, *filling);
             return trailer_ = made, coupler_ = {}, true;
         }
         return false;
     }
 
     // Call in each frame. A load can take seconds to come from the disk, so it is put on once it is there.
-    void fill() {
-        if (!load_ || !hasTrailer()) return;
-        PROPSET::_REQUEST_PROP_SET_2(*load_);
-        if (!PROPSET::_HAS_PROP_SET_LOADED_2(*load_)) return;
-        PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer_, *load_);
-        load_.reset();
+    void fill(double now) {
+        if (hasTrailer()) freight_.tend(now);
     }
 
     // The company's truck stands before the bay with its back to it. FALSE when the game made none.
@@ -110,7 +107,7 @@ public:
     void release() {
         if (exists(trailer_)) letGo(trailer_);
         if (exists(truck_) && !drives_) letGo(truck_);
-        trailer_ = {}, load_.reset();
+        trailer_ = {}, freight_.release();
     }
 
 private:
@@ -142,7 +139,7 @@ private:
     }
 
     Vehicle truck_, trailer_;
-    std::optional<uint32_t> load_;  // the game's own set of props, still to be put on
+    Freight freight_;
     bool drives_ = false, inVehicle_ = false;
     saltgrass::Coupler coupler_;
 };

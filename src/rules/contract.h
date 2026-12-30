@@ -25,6 +25,8 @@ struct Contract {
     float metres = 0;  // by road, more or less
     int payCents = 0;
     double seconds = 0;
+    int quarters = 4;  // of a full load
+    int behind = -1;   // a second cargo on the back half of the deck
     bool operator==(const Contract&) const = default;
 };
 
@@ -35,6 +37,27 @@ inline constexpr size_t kNearYards = 3;  // hauls start at one of the yards clos
 inline constexpr float kInYard = 60;     // or here, when the driver is in a yard
 
 inline const Cargo& cargoOf(const Contract& contract) { return kCargo[contract.cargo]; }
+
+inline const Cargo* behindOf(const Contract& contract) { return contract.behind < 0 ? nullptr : &kCargo[contract.behind]; }
+
+inline float tonnesOf(const Contract& contract) {
+    const Cargo* behind = behindOf(contract);
+    return behind ? (cargoOf(contract).tonnes + behind->tonnes) / 2 : cargoOf(contract).tonnes * static_cast<float>(contract.quarters) / 4;
+}
+
+// The more delicate of the two decides.
+inline int fragilityOf(const Contract& contract) {
+    const Cargo* behind = behindOf(contract);
+    return std::max(cargoOf(contract).fragility, behind ? behind->fragility : 0);
+}
+
+inline std::string freightOf(const Contract& contract) {
+    const Cargo* behind = behindOf(contract);
+    if (!behind) return cargoOf(contract).name;
+    std::string both = std::string(cargoOf(contract).brief) + " and " + behind->brief;
+    both[0] = static_cast<char>(both[0] & ~0x20);
+    return both;
+}
 
 inline bool isLong(const Contract& contract) { return contract.metres >= kLongHaul; }
 

@@ -15,8 +15,8 @@ TEST("the board has a row for each load, as many as there is room for") {
     Phone phone;
     const PhoneView view = phone.view({}, {}, kBoard, kYards, {});
     CHECK(fits(view) && view.rows.size() == Phone::kRows && view.rows[0].text == "Citrus crates" && view.rows[0].value == "$812.34");
-    CHECK(phone.press(2, {}, 6) == Order{Order::Kind::Accept, 2});
-    CHECK(!phone.press(3, {}, 2));
+    CHECK(phone.press(2, {}, kBoard, 0) == (Order{Order::Kind::Accept, kJob}));
+    CHECK(!phone.press(3, {}, {kJob, kJob}, 0));
 }
 
 TEST("an empty board has no rows and says so") {
@@ -36,19 +36,19 @@ TEST("a haul is dropped only after a second question") {
     Haul haul;
     haul.accept(kJob, {{4000, 0}, 270}, {});
     CHECK(fits(phone.view(haul, {}, {}, kYards, {})));
-    CHECK(!phone.press(0, haul, 0));
+    CHECK(!phone.press(0, haul, {}, 0));
     const PhoneView question = phone.view(haul, {}, {}, kYards, {});
     CHECK(question.rows.size() == 2 && fits(question));
-    CHECK(!phone.press(0, haul, 0) && phone.view(haul, {}, {}, kYards, {}).rows.size() == 1);
-    phone.press(0, haul, 0);
-    CHECK(phone.press(1, haul, 0) == Order{Order::Kind::Drop, 0});
+    CHECK(!phone.press(0, haul, {}, 0) && phone.view(haul, {}, {}, kYards, {}).rows.size() == 1);
+    phone.press(0, haul, {}, 0);
+    CHECK(phone.press(1, haul, {}, 0) == (Order{Order::Kind::Drop, {}}));
 }
 
 TEST("the question is gone when the phone is opened again") {
     Phone phone;
     Haul haul;
     haul.accept(kJob, {{4000, 0}, 270}, {});
-    phone.press(0, haul, 0), phone.opened();
+    phone.press(0, haul, {}, 0), phone.opened();
     CHECK(phone.view(haul, {}, {}, kYards, {}).rows.size() == 1);
 }
 
@@ -63,7 +63,24 @@ TEST("the slip stays until it is put away, and each haul brings a new one") {
         haul.skipParking(world), phone.follow(haul);
         const PhoneView slip = phone.view(haul, world, kBoard, kYards, {});
         CHECK(slip.title == "Pay slip" && slip.hint == "Delivered to Heron Road Depot." && fits(slip));
-        CHECK(!phone.press(0, haul, 6));
+        CHECK(!phone.press(0, haul, kBoard, 0));
         CHECK(phone.view(haul, world, kBoard, kYards, {}).title == "Saltgrass Freight");
     }
+}
+
+TEST("a flatbed load asks how much and what goes behind, each on a page of its own") {
+    Phone phone;
+    const Contract tiles{1, 0, 1, 4000, 50000, 600};
+    const Record veteran{300, 0, 0, 0};
+    const auto see = [&] { return phone.view({}, {}, {tiles}, kYards, veteran); };
+    const std::string board = see().title;
+    CHECK(!phone.press(0, {}, {tiles}, 300));
+    const PhoneView amounts = see();
+    CHECK(fits(amounts) && amounts.rows.size() == 4 && amounts.title == "Roof tiles" && amounts.rows[2].text == "Half a load" && amounts.rows[2].note == "11 tons");
+    CHECK(!phone.press(3, {}, {tiles}, 300));
+    const PhoneView mixes = see();
+    CHECK(fits(mixes) && mixes.rows.size() == 4 && mixes.title == "Behind the roof tiles" && mixes.rows[0].text == "Cable reels");
+    CHECK(phone.press(0, {}, {tiles}, 300) == (Order{Order::Kind::Accept, withBehind(tiles, 3)}));
+    phone.press(0, {}, {tiles}, 300), phone.opened();
+    CHECK(see().title == board);
 }

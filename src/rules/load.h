@@ -25,13 +25,24 @@ constexpr Built builtAs(const Scan& scan) {
 
 constexpr bool carries(Built built, Body body) { return (built == Built::Deck) == (body == Body::Flatbed); }
 
+// The game's sets of props to put on, and how far from the middle of the trailer forward they are left whole.
+struct Filling {
+    uint32_t front = 0, behind = 0;  // the second one only behind the middle
+    float cut = -100;                // metres
+    bool operator==(const Filling&) const = default;
+};
+
+// The rows of every load that can be cut are about two metres apart.
+constexpr float cutFor(int quarters) { return quarters >= 4 ? -100.0f : quarters == 3 ? -2.8f : 0.0f; }
+
 // A box is shut, so nothing needs to lie in it.
-constexpr std::optional<uint32_t> loadOf(const Contract& contract, Built built) {
+constexpr std::optional<Filling> loadOf(const Contract& contract, Built built) {
     constexpr uint32_t kContainers[] = {0x24C9D66D, 0x3D628E57, 0xB7DE7B59, 0x1302B19C};
     const Cargo& cargo = kCargo[contract.cargo];
     if (built == Built::Box || !carries(built, cargo.body)) return std::nullopt;
-    if (cargo.load) return cargo.load;
-    return kContainers[static_cast<size_t>(contract.payCents) % std::size(kContainers)];
+    if (!cargo.load) return Filling{kContainers[static_cast<size_t>(contract.payCents) % std::size(kContainers)]};
+    if (contract.behind >= 0) return Filling{cargo.load, kCargo[contract.behind].load, 0};
+    return Filling{cargo.load, 0, cutFor(contract.quarters)};
 }
 
 }  // namespace saltgrass

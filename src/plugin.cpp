@@ -51,11 +51,11 @@ public:
         if (!measure()) return;
         const std::optional<Press> press = keys_.take(desk_.menu() != Desk::Menu::None);
         if (press)
-            if (const std::optional<Order> order = desk_.press(*press)) obey(*order);
+            if (const std::optional<Order> order = desk_.press(*press, board_, record_.reputation)) obey(*order);
         haul_.tick(world_);
         rig_.burn(burnt());
         for (const Event event : haul_.takeEvents()) tell(event);
-        if (haul_.running()) attend(), rig_.fill();
+        if (haul_.running()) attend(), rig_.fill(now_);
         meetRobbers();
         beLetIn();
         servePhone();
@@ -127,7 +127,7 @@ private:
         return miles > 0 ? miles * 1609.344f : INFINITY;
     }
 
-    void openBoard() { postBoard(), desk_.openBoard(static_cast<int>(board_.size())); }
+    void openBoard() { postBoard(), desk_.openBoard(); }
 
     // The board stays the same for a while, so that a look at the phone doesn't change it.
     void postBoard() {
@@ -143,7 +143,7 @@ private:
 
     void obey(const Order& order) {
         if (order.kind == Order::Kind::Drop) return haul_.giveUp();
-        const Contract contract = board_[static_cast<size_t>(order.contract)];
+        const Contract contract = order.contract;
         rig_.release();
         rig_.read(world_);
         if (!haul_.accept(contract, site(contract.to).pad.bay, world_)) return;
@@ -169,7 +169,7 @@ private:
         if (page_.takeOpened()) phone_.opened();
         if (page_.isOpen() && !haul_.running()) postBoard();
         if (const std::optional<int> row = page_.takeRow(now_))
-            if (const std::optional<Order> order = phone_.press(*row, haul_, static_cast<int>(board_.size()))) obey(*order);
+            if (const std::optional<Order> order = phone_.press(*row, haul_, board_, record_.reputation)) obey(*order);
         page_.show(phone_.view(haul_, world_, board_, yards_, record_), now_);
     }
 
@@ -251,7 +251,7 @@ private:
             const Site& to = site(haul_.contract().to);
             drawing::bay(to.pad.bay, to.pad.height, judge(to.pad.bay, world_.trailer, world_.trailerHeading, 0).has_value());
         }
-        if (desk_.menu() == Desk::Menu::Board) return drawing::panel(boardPanel(board_, yards_, desk_.chosen()), kHint);
+        if (desk_.menu() == Desk::Menu::Board) return drawing::panel(counterPanel(desk_.counter(), board_, yards_, record_.reputation, desk_.chosen()), kHint);
         if (desk_.menu() == Desk::Menu::Haul) return drawing::panel(haulMenuPanel(desk_.chosen()), kHint);
         if (haul_.stage() == Stage::Paid && paidAt_ != kNever && now_ - paidAt_ < kShowSlip) return drawing::panel(slipPanel(haul_));
         if (haul_.running() && rig_.drives()) drawing::panel(haulPanel(haul_, world_, yards_));

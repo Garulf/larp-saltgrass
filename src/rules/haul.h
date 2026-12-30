@@ -35,7 +35,7 @@ public:
         *this = Haul();
         events_ = std::move(untold);
         contract_ = contract, bay_ = bay, last_ = world, startedAt_ = world.seconds;
-        condition_ = Condition(cargoOf(contract).fragility);
+        condition_ = Condition(fragilityOf(contract));
         stage_ = Stage::ToYard;
         return true;
     }
@@ -111,7 +111,7 @@ private:
         const float step = distance(world.trailer, last_.trailer);
         if (!world.hooked || !last_.hooked || passed < 0 || passed > kLongestStep || step > kFastest * static_cast<float>(passed)) return condition_.stopWatching();
         metres_ += step;
-        litres_ += litresBurned(step, cargoOf(contract_).tonnes, world.speed);
+        litres_ += litresBurned(step, tonnesOf(contract_), world.speed);
         condition_.ride(world.speed, passed);
     }
 
