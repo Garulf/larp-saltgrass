@@ -12,6 +12,7 @@
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 #include "game/model.h"
+#include "candidates.h"
 #include "places.h"
 #include "rules/pad.h"
 #include "yards.h"
@@ -336,6 +337,50 @@ const char* survey() {
     return "every place was looked at";
 }
 
+void lookFromCab(float heading, int milliseconds) {
+    for (const auto until = GetTickCount64() + static_cast<uint64_t>(milliseconds); GetTickCount64() < until;) CAM::VI_SET_GAMEPLAY_CAM_RELATIVE_HEADING_AND_PITCH(heading, -0.2f), quietly(1);
+}
+
+// How far a driver of the game gets out of the bay with the trailer in half a minute.
+void tryYard(const Candidate& one) {
+    constexpr float kAhead = 12, kHalfTurn = 3.1415927f;
+    constexpr int kDriveFor = 28;
+    const saltgrass::Pad& pad = one.pad;
+    const float heading = pad.bay.heading / kDegrees;
+    const Vector3 bay = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
+    const saltgrass::Point front = saltgrass::pads::along(pad.bay.at, pad.bay.heading, kAhead, 0);
+    Rig rig;
+    if (!spawnVehicle(kSemiTrailer, bay, heading, &rig.trailer) || !spawnVehicle(kHauler, {front.x, front.y, pad.height + 1}, heading, &rig.truck)) return say("%s: the game made no rig", one.name), remove(rig.trailer);
+    PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
+    quietly(1500);
+    stands("the truck", rig.truck), stands("the trailer", rig.trailer);
+    lookFromCab(kHalfTurn, 3500);
+    lookFromCab(0, 2500);
+    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
+    VEHICLE::SET_VEHICLE_ENGINE_ON(rig.truck, TRUE, TRUE, FALSE);
+    quietly(1500);
+    const saltgrass::Site& home = saltgrass::kSites[distance(pad.bay.at, saltgrass::kSites[0].pad.bay.at) < 1000 ? 1 : 0];
+    const Vector3 start = placeOf(rig.truck), goal = {home.pad.bay.at.x, home.pad.bay.at.y, home.pad.height};
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(me(), rig.truck, goal, 15.0f, 0, static_cast<Hash>(ENTITY::GET_ENTITY_MODEL(rig.truck)), 786603, 10.0f, 30.0f);
+    quietly(kDriveFor * 1000);
+    rig.tell("driving out");
+    say("%s: %.0f m away after %d s, hooked %d", one.name, apart(start, placeOf(rig.truck)), kDriveFor, rig.hooked());
+    ENTITY::SET_ENTITY_COORDS(me(), start, FALSE, FALSE, FALSE, TRUE, 0);
+    remove(rig.trailer), remove(rig.truck);
+}
+
+const char* yards() {
+    for (const Candidate& one : kCandidates) {
+        say("%s", one.name);
+        ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+        const bool loaded = arrive({one.pad.bay.at.x, one.pad.bay.at.y, one.pad.height});
+        ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+        if (loaded) tryYard(one);
+        else say("%s: it did not load", one.name);
+    }
+    return "every candidate was tried";
+}
+
 std::filesystem::path beside(const char* name) {
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(g_module, path, MAX_PATH);
@@ -457,7 +502,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
