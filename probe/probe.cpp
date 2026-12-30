@@ -550,74 +550,47 @@ const char* haul() {
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
 }
 
-// The heights of a trailer's upper side above its origin, along its middle and its sides: 0 where a ray meets the ground.
-int tellDeck(Vehicle trailer, float ground) {
-    const float base = placeOf(trailer).z;
-    int met = 0;
-    for (const float across : {0.0f, 0.5f, 1.0f}) {
-        std::string row;
-        for (float along = -7; along <= 7; along++) {
-            Vector3 top = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(trailer, {across, along, 0}), below = top;
+// A new flatbed for each load, as in a haul: the game gives the trailer a random body.
+Vehicle freshDeck(const Vector3& at, float heading, float ground) {
+    using namespace saltgrass;
+    for (int i = 0; i < 16; i++) {
+        Vehicle one;
+        if (!spawnVehicle(kSemiTrailer, at, heading, &one)) continue;
+        lookFromCab(0, 600);
+        Vector3 top = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(one, {0.5f, 0, 0}), below = top;
+        int met = 0;
+        for (float along = -5; along <= 5; along++) {
+            top = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(one, {0.5f, along, 0}), below = top;
             top.z = ground + 8, below.z = ground - 1;
             VhRayHit hit = {};
-            const bool isDeck = raycast(&top, &below, VH_RAY_ALL, me(), 0, &hit) > 0 && hit.pos.z > ground + 0.3f;
-            met += isDeck;
-            char cell[16];
-            std::snprintf(cell, sizeof(cell), " %.2f", isDeck ? hit.pos.z - base : 0.0f);
-            row += cell;
+            met += raycast(&top, &below, VH_RAY_ALL, me(), 0, &hit) > 0 && hit.pos.z > ground + 0.3f && hit.pos.z < ground + 2.2f;
         }
-        say("deck %.1f across, from -7 to 7:%s", across, row.c_str());
+        if (met >= 10) return one;
+        remove(one);
     }
-    return met;
+    return {};
 }
 
-// Loads as the game itself puts them on its trailers: sets of props with their straps.
-struct GameLoad {
-    Hash set;
-    const char* what;
-};
-constexpr GameLoad kFrameLoads[] = {
-    {0x24C9D66D, "container"}, {0x3D628E57, "container Bilgeco"}, {0xB7DE7B59, "container Jetsam"}, {0x1302B19C, "container Navitrak"}, {0x84E5209F, "container 01d"},
-};
-
-int setsOn(Vehicle one) { return static_cast<int>(POPULATION::VI_GET_NUM_VEHICLE_PROP_SETS(one)); }
-
-void clearSets(Vehicle one) {
-    for (int i = setsOn(one) - 1; i >= 0; i--) {
-        const Entity set = PROPSET::_GET_VEHICLE_PROP_SET(one, i);
-        if (set.valid()) PROPSET::_DELETE_PROP_SET(set, TRUE, TRUE);
-    }
-}
-
-void showLoad(Vehicle trailer, const GameLoad& load) {
-    clearSets(trailer);
-    int waited = 0;
-    for (PROPSET::_REQUEST_PROP_SET_2(load.set); waited < 50 && !PROPSET::_HAS_PROP_SET_LOADED_2(load.set); waited++) quietly(100);
-    const bool isThere = PROPSET::_HAS_PROP_SET_LOADED_2(load.set) != FALSE;
-    PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer, load.set);
-    lookFromCab(0, 2500);
-    say("%s: loaded %d after %d ms, sets on the trailer %d, all there %d", load.what, isThere, waited * 100, setsOn(trailer), _UNNAMED::VI_ARE_VEHICLE_PROP_SETS_LOADED(trailer));
-}
-
-// Every load that can be cut, at three quarters and at half, then mixes, all put on by the job's own code.
-void tryAmounts(Vehicle trailer, float ground) {
+// Half of each load, then mixes, each put on a new trailer by the job's own code.
+void tryAmounts(const Vector3& at, float heading, float ground) {
     using namespace saltgrass;
-    Freight freight;
     const auto put = [&](const Contract& contract) {
-        clearSets(trailer);
+        Vehicle trailer = freshDeck(at, heading, ground);
+        if (!trailer.valid()) return say("no flatbed for %s", freightOf(contract).c_str());
+        Freight freight;
         freight.order(trailer, *loadOf(contract, Built::Deck));
         const int began = MISC::GET_GAME_TIMER();
         int took = 0;
-        while (!freight.isDone() && took < 20000) lookFromCab(0, 100), freight.tend(MISC::GET_GAME_TIMER() / 1000.0), took = MISC::GET_GAME_TIMER() - began;
-        lookFromCab(0, 2500);
+        while (!freight.isDone() && took < 25000) lookFromCab(0, 100), freight.tend(MISC::GET_GAME_TIMER() / 1000.0), took = MISC::GET_GAME_TIMER() - began;
+        lookFromCab(0, 3500);
         say("%s, %d quarters: done %d after %d ms, pieces %s", freightOf(contract).c_str(), contract.quarters, freight.isDone(), took, freight.told().c_str());
-        tellDeck(trailer, ground);
-        freight.clear();
+        freight.clear(), remove(trailer);
+        lookFromCab(0, 300);
     };
     for (int cargo = 0; cargo < static_cast<int>(std::size(kCargo)); cargo++) {
         const Contract full{cargo, 0, 1, 4000, 50000, 600};
         if (!canShare(full)) continue;
-        put(withAmount(full, 3)), put(withAmount(full, 2));
+        put(withAmount(full, 2));
         const std::vector<Contract> mixes = mixesOf(full, kReputationPerRank * kHighestRank);
         put(mixes[static_cast<size_t>(cargo) % mixes.size()]);
     }
@@ -631,31 +604,15 @@ void watchFrom(const saltgrass::Pad& pad, float ahead, float side, float above) 
 }
 
 const char* goods() {
-    constexpr Vector3 kFar = {0, 0, 0};
     const saltgrass::Pad& pad = saltgrass::kSites[0].pad;
     const float heading = pad.bay.heading / kDegrees;
     const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
     if (!arrive({at.x, at.y, pad.height})) return "the yard did not load";
     watchFrom(pad, 7, 8, 4);
-    Vehicle frame, deck;
-    for (int i = 0; i < 12 && !(frame.valid() && deck.valid()); i++) {
-        Vehicle one;
-        if (!spawnVehicle(kSemiTrailer, at, heading, &one)) return "no trailer came";
-        lookFromCab(0, 1500);
-        constexpr int kDeck = 30;
-        const int beams = tellDeck(one, pad.height);
-        say("trailer %d: %d of 45 rays met a deck, sets of its own %d", i, beams, setsOn(one));
-        Vehicle& kept = beams > kDeck ? deck : frame;
-        if (kept.valid()) { remove(one); continue; }
-        kept = one;
-        if (beams <= kDeck) for (const GameLoad& load : kFrameLoads) showLoad(one, load);
-        if (beams > kDeck) tryAmounts(one, pad.height);
-        ENTITY::SET_ENTITY_COORDS(one, kFar, FALSE, FALSE, FALSE, TRUE, 0);
-        remove(one);
-    }
+    tryAmounts(at, heading, pad.height);
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
-    return frame.valid() && deck.valid() ? "both kinds of trailer were loaded" : "only one kind of trailer came";
+    return "halves and mixes were loaded";
 }
 
 // Who and what is at a yard: people on guard, whether the player is wanted there, and the gates that are shut.

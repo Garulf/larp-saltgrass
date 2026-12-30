@@ -1,5 +1,6 @@
 // Puts the game's own sets of props on a trailer. A set comes whole, so what is too much of it is taken away once it lies there.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -84,22 +85,29 @@ private:
         return waited > kAtMost || (waited > kAtLeast && _UNNAMED::VI_ARE_VEHICLE_PROP_SETS_LOADED(trailer_));
     }
 
+    // Of every set on the trailer. One that was replaced can still be listed, without anything in it.
     std::vector<Piece> pieces() const {
         std::vector<Piece> found;
-        Entity set;
         for (int i = 0; i < static_cast<int>(POPULATION::VI_GET_NUM_VEHICLE_PROP_SETS(trailer_)); i++)
-            if (const Entity one = PROPSET::_GET_VEHICLE_PROP_SET(trailer_, i); one.valid()) set = one;
-        if (!set.valid()) return found;
+            if (const Entity set = PROPSET::_GET_VEHICLE_PROP_SET(trailer_, i); set.valid()) addPieces(set, found);
+        return found;
+    }
+
+    void addPieces(Entity set, std::vector<Piece>& found) const {
         const int items = ITEMSET::CREATE_ITEMSET(TRUE);
         PROPSET::_GET_ENTITIES_FROM_PROP_SET(set, items, 0, FALSE, FALSE);
         const int count = ITEMSET::GET_ITEMSET_SIZE(items);
         for (int i = 0; i < count; i++) {
             const int item = ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i, items);
             const Entity thing = item ? MISC::_GET_OBJECT_FROM_INDEXED_ITEM(item) : Entity{};
-            if (thing.valid() && ENTITY::DOES_ENTITY_EXIST(thing)) found.push_back({thing, ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer_, ENTITY::GET_ENTITY_COORDS(thing, TRUE))});
+            if (!thing.valid() || !ENTITY::DOES_ENTITY_EXIST(thing) || isHeld(thing)) continue;
+            found.push_back({thing, ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer_, ENTITY::GET_ENTITY_COORDS(thing, TRUE))});
         }
         ITEMSET::DESTROY_ITEMSET(items);
-        return found;
+    }
+
+    bool isHeld(Entity thing) const {
+        return std::any_of(held_.begin(), held_.end(), [&](const Piece& piece) { return piece.thing == thing; });
     }
 
     // Leaves only the pieces before the line, or only those behind it.
