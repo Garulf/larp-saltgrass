@@ -629,7 +629,7 @@ void tryPolice(const Rig& rig) {
     waitToHear("You're clear", 15);
 }
 
-// Watches the traffic at a crossing for patrols that nobody called, to learn whether the job sees them as police.
+// Counts the patrols that pass a crossing without having been called.
 void watchTraffic(const Place& crossing, int seconds) {
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
     arrive(crossing);
@@ -645,10 +645,10 @@ void watchTraffic(const Place& crossing, int seconds) {
             const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(cars[k], -1);
             if (!driver.valid() || driver == me()) continue;
             driven++;
-            if (!Onlookers::isPolice(cars[k], driver) || std::find(told.begin(), told.end(), cars[k]) != told.end()) continue;
+            if (!_UNNAMED::VI_IS_LAW_VEHICLE(cars[k]) || std::find(told.begin(), told.end(), cars[k]) != told.end()) continue;
             told.push_back(cars[k]);
             patrols++;
-            say("patrol: car %016llX, law vehicle %d, driver %016llX of faction %d, %.0f m off", static_cast<unsigned long long>(model::of(cars[k])), _UNNAMED::VI_IS_LAW_VEHICLE(cars[k]),
+            say("patrol: car %016llX, driver %016llX of faction %d, %.0f m off", static_cast<unsigned long long>(model::of(cars[k])),
                 static_cast<unsigned long long>(model::of(driver)), ENTITY::VI_GET_ENTITY_FACTION(driver), apart(placeOf(cars[k]), at));
         }
         most = std::max(most, driven);

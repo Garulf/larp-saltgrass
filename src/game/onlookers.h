@@ -20,12 +20,6 @@ public:
     int onFoot() const { return onFoot_; }
     bool isLonely() const { return onFoot_ <= 2; }
 
-    // The game only calls a car the law's when it sent it itself, so its driver counts too.
-    static bool isPolice(Entity car, Ped driver) {
-        constexpr int kPoliceFaction = 1671220597;
-        return _UNNAMED::VI_IS_LAW_VEHICLE(car) || ENTITY::VI_GET_ENTITY_FACTION(driver) == kPoliceFaction;
-    }
-
 private:
     static constexpr float kSight = 60, kNeighbourhood = 80;
     static constexpr int kMost = 64;
@@ -35,7 +29,7 @@ private:
         const int count = std::min(worldGetNear(VH_WORLD_VEHICLES, &at, kSight, cars, kMost), kMost);
         return std::any_of(cars, cars + std::max(count, 0), [&](Entity car) {
             const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1);
-            return driver.valid() && driver != player && isPolice(car, driver) && !ENTITY::IS_ENTITY_DEAD(driver) && ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(driver, player, TRUE, FALSE);
+            return driver.valid() && driver != player && _UNNAMED::VI_IS_LAW_VEHICLE(car) && !ENTITY::IS_ENTITY_DEAD(driver) && ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(driver, player, TRUE, FALSE);
         });
     }
 
