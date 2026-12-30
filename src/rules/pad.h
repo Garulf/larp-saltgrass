@@ -72,6 +72,22 @@ inline bool isClearOf(const Bay& place, float length, Point spot) {
     return std::fabs(ahead) > length / 2 + kHalfOfOther || std::fabs(beside) > kBeside;
 }
 
+struct Moving {
+    Point at;
+    float heading = 0, speed = 0;  // degrees as in a bay, m/s
+};
+
+// The same for something that drives on as it does now, for as long as it takes until others see the truck and brake.
+inline bool staysClearOf(const Bay& place, float length, const Moving& other) {
+    constexpr float kFor = 3, kStep = 0.25f;
+    const float angle = other.heading * std::numbers::pi_v<float> / 180;
+    for (float after = 0; after <= kFor; after += kStep) {
+        const float way = other.speed * after;
+        if (!isClearOf(place, length, {other.at.x - std::sin(angle) * way, other.at.y + std::cos(angle) * way})) return false;
+    }
+    return true;
+}
+
 namespace pads {
 
 inline constexpr float kHalfWidth = 2.5f, kHalfTrailer = 7, kApron = 18;  // the apron is the room to swing in before the bay

@@ -181,14 +181,16 @@ private:
     }
 
     void bringRig(const Site& from, const Contract& contract) {
-        constexpr double kStep = 1, kAfterFailure = 5, kPatience = 20, kHelpless = 25;
+        constexpr double kStep = 0.25, kAfterFailure = 5, kPatience = 20, kHelpless = 25;
         const Ped player = PLAYER::PLAYER_PED_ID();
+        rig_.takeBackWreck();
         const bool needsTruck = !rig_.hasTruckNear(from.pad.bay.at), needsTrailer = !rig_.hasTrailer();
         nextTry_ = now_ + kStep;
         if (!needsTruck && !needsTrailer) return blockedSince_.reset();
+        if (needsTruck && !rig_.readyTruck(from.pad)) return log("The game made no truck."), void(nextTry_ = now_ + kAfterFailure);
         const std::optional<Point> spot = rig_.truckSpot(from.pad, player);
+        if (needsTruck && spot) rig_.lendTruck(from.pad, *spot);
         const bool isBayFree = rig_.isBayFree(from.pad, player);
-        if (needsTruck && spot && !rig_.lendTruck(from.pad, *spot)) log("The game made no truck."), nextTry_ = now_ + kAfterFailure;
         if (needsTrailer && isBayFree && !rig_.bringTrailer(from.pad, contract)) log(std::string("No trailer could be put down at ") + from.name + "."), nextTry_ = now_ + kAfterFailure;
         if ((!needsTruck || spot) && (!needsTrailer || isBayFree)) return blockedSince_.reset();
         const double before = lastBlocked_ - blockedSince_.value_or(now_), waited = now_ - blockedSince_.value_or(now_);

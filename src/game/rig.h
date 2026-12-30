@@ -4,6 +4,7 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "coupler.h"
 #include "game/freight.h"
@@ -24,7 +25,7 @@ public:
         const Vehicle now = PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE) ? Vehicle(PED::GET_VEHICLE_PED_IS_USING(player, FALSE)) : Vehicle{};
         drives_ = exists(now) && model::isTractor(model::of(now));
         inVehicle_ = now.valid();
-        if (drives_) truck_ = now;
+        if (drives_) truck_ = now, isBoarded_ = true;
         else if (!exists(truck_)) truck_ = {};  // left behind and tidied away by the game, which is no wreck
     }
 
@@ -81,12 +82,23 @@ public:
         return isFree(pad.bay, pad.height, kTrailer, player);
     }
 
-    // FALSE when the game made none.
-    bool lendTruck(const saltgrass::Pad& pad, saltgrass::Point at) {
-        Vehicle made;
-        if (!spawnVehicle(model::kHauler, {at.x, at.y, pad.height + 1}, pad.bay.heading / kDegrees, &made)) return false;
-        truck_ = made;
+    // The game takes a while to make a truck, and traffic doesn't wait for it. So it is made out of sight, and set down once there is room. FALSE when the game made none.
+    bool readyTruck(const saltgrass::Pad& pad) {
+        constexpr float kOutOfSight = 60;
+        if (exists(spare_)) return true;
+        if (!spawnVehicle(model::kHauler, {pad.bay.at.x, pad.bay.at.y, pad.height + kOutOfSight}, pad.bay.heading / kDegrees, &spare_)) return false;
+        ENTITY::FREEZE_ENTITY_POSITION(spare_, TRUE), ENTITY::SET_ENTITY_VISIBLE(spare_, FALSE);
         return true;
+    }
+    void lendTruck(const saltgrass::Pad& pad, saltgrass::Point at) {
+        truck_ = std::exchange(spare_, {}), isBoarded_ = false;
+        ENTITY::SET_ENTITY_COORDS(truck_, {at.x, at.y, pad.height + 0.5f}, FALSE, FALSE, FALSE, TRUE, 0);
+        ENTITY::SET_ENTITY_HEADING(truck_, pad.bay.heading / kDegrees);
+        ENTITY::SET_ENTITY_VISIBLE(truck_, TRUE), ENTITY::FREEZE_ENTITY_POSITION(truck_, FALSE);
+    }
+    // One that came to harm before the driver sat in it is the company's own business.
+    void takeBackWreck() {
+        if (exists(truck_) && !isBoarded_ && (!isSound(truck_) || ENTITY::GET_ENTITY_UPRIGHT_VALUE(truck_) < 0.5f)) remove(truck_), truck_ = {};
     }
 
     void couple(double now) {
@@ -98,8 +110,8 @@ public:
     }
 
     void read(saltgrass::World& world) const {
-        world.truckWorks = !exists(truck_) || !ENTITY::IS_ENTITY_DEAD(truck_);
-        world.truckDrives = !exists(truck_) || VEHICLE::IS_VEHICLE_DRIVEABLE(truck_, FALSE, FALSE);
+        world.truckWorks = !exists(truck_) || !isBoarded_ || !ENTITY::IS_ENTITY_DEAD(truck_);
+        world.truckDrives = !exists(truck_) || !isBoarded_ || isSound(truck_);
         world.trailerExists = !trailer_.valid() || (exists(trailer_) && !ENTITY::IS_ENTITY_DEAD(trailer_));
         world.speed = speed();
         world.hooked = isHooked();
@@ -121,21 +133,24 @@ public:
     void release() {
         if (exists(trailer_)) letGo(trailer_);
         if (exists(truck_) && !drives_) letGo(truck_);
+        if (exists(spare_)) remove(spare_);
+        spare_ = {};
         trailer_ = {}, freight_.release();
     }
 
 private:
+    static bool isSound(Vehicle one) { return VEHICLE::IS_VEHICLE_DRIVEABLE(one, FALSE, FALSE) != FALSE; }
     static bool exists(Entity one) { return one.valid() && ENTITY::DOES_ENTITY_EXIST(one); }
     static Vector3 place(Entity one) { return ENTITY::GET_ENTITY_COORDS(one, TRUE); }
     static void letGo(Vehicle one) { ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one)); }
     static void remove(Vehicle one) { ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one)); }
 
     bool isFree(const saltgrass::Bay& place, float height, float length, Ped player) const {
-        constexpr int kMost = 32;
-        constexpr float kReach = 16;
+        constexpr int kMost = 96;
+        constexpr float kReach = 50;  // as far as a fast car comes in the time that is looked ahead
         const auto isClear = [&](Entity one) {
             const Vector3 at = Rig::place(one);
-            return one == trailer_ || saltgrass::isClearOf(place, length, {at.x, at.y});
+            return one == trailer_ || one == spare_ || saltgrass::staysClearOf(place, length, {{at.x, at.y}, ENTITY::GET_ENTITY_HEADING(one) * kDegrees, ENTITY::GET_ENTITY_SPEED(one)});
         };
         Entity cars[kMost];
         const Vector3 middle = {place.at.x, place.at.y, height};
@@ -166,6 +181,8 @@ private:
     }
 
     Vehicle truck_, trailer_;
+    Vehicle spare_;            // made, but not set down yet
+    bool isBoarded_ = false;  // the driver sat in the truck once
     Freight freight_;
     bool drives_ = false, inVehicle_ = false;
     saltgrass::Coupler coupler_;

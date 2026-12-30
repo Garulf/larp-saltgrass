@@ -82,3 +82,11 @@ TEST("a truck isn't set down on what stands there, but may stand beside it") {
     const Bay turned{{100, 50}, 90};
     CHECK(isClearOf(turned, 7, {100, 55}) && !isClearOf(turned, 7, {95, 50}));
 }
+
+TEST("a truck isn't set down before a car that comes") {
+    const Bay place{{100, 50}, 0};
+    CHECK(!staysClearOf(place, 7, {{100, 25}, 0, 10}));
+    CHECK(staysClearOf(place, 7, {{100, 25}, 180, 10}));
+    CHECK(staysClearOf(place, 7, {{100, 25}, 0, 0}));
+    CHECK(!staysClearOf(place, 7, {{125, 50}, 90, 20}));
+}
