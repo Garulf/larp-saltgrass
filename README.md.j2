@@ -19,9 +19,9 @@ Copy `Saltgrass.asi` into the `mods` folder beside `larp.exe` and start the game
 
 There is nothing extra on the screen while you drive. The dispatcher writes, and the phone buzzes.
 
-Reputation opens better paid loads. Long hauls pay a quarter more. Loads that are off the books pay almost double, but police who see you for a while get suspicious.
+Reputation opens better paid loads. Long hauls pay a quarter more. Loads that are off the books pay almost double, but don't stay in sight of a police car: after about half a minute they run your plates. Lose them before you go to the yard. If they arrest you, the load is gone.
 
-On empty roads at night, robbers may come after you. They shoot at your tires, block the road and drag you out of the cab. If you die, the load is lost.
+On empty roads at night, robbers may come after you. They shoot at you and your tires, and drag you out of the cab. If you die, the load is lost.
 
 ## Settings
 
