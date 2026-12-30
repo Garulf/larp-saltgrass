@@ -22,6 +22,22 @@ inline bool strikes(const Road& road, float step, Random& random) {
     return random.chance(step / metresPerHoldUp * (road.illegal ? 1.5 : 1));
 }
 
+enum class Attack { Driver, Truck, FromTheCar };
+
+struct Robber {
+    bool inCar = false, atWheel = false;
+    float away = 0;  // from the driver
+};
+
+// What a robber does next: from the car the passenger shoots the rolling truck, on foot everybody goes for the driver.
+// Whoever is left behind takes the car again, and its wheel when nobody alive is there.
+constexpr Attack attackOf(const Robber& robber, bool truckRolls, bool carDrives, bool wheelIsManned) {
+    constexpr float kLeftBehind = 35;
+    if (!carDrives) return Attack::Driver;
+    if (robber.inCar && !robber.atWheel) return !wheelIsManned ? Attack::FromTheCar : truckRolls ? Attack::Truck : Attack::Driver;
+    return !robber.inCar && robber.away > kLeftBehind ? Attack::FromTheCar : Attack::Driver;
+}
+
 // Robbers are after the driver's life and the truck. They stop when they can't any more, or when they have lost sight of the driver for a while.
 class HoldUp {
 public:

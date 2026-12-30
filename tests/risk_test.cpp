@@ -87,3 +87,17 @@ TEST("robbers who are near never tire, and dead ones are no danger") {
     for (double now = 0; now < 600; now += 1) CHECK(!holdUp.isOver(now, 1, 5));
     CHECK(holdUp.isOver(600, 0, 1e6f));
 }
+
+TEST("the passenger shoots at the truck while it rolls, everybody else at the driver") {
+    CHECK(attackOf({true, false, 20}, true, true, true) == Attack::Truck);
+    CHECK(attackOf({true, false, 20}, false, true, true) == Attack::Driver);
+    CHECK(attackOf({true, true, 20}, true, true, true) == Attack::Driver);
+    CHECK(attackOf({false, false, 20}, true, true, false) == Attack::Driver);
+}
+
+TEST("a robber left behind takes the car again, while it drives") {
+    CHECK(attackOf({false, false, 60}, true, true, false) == Attack::FromTheCar);
+    CHECK(attackOf({false, false, 60}, true, false, false) == Attack::Driver);
+    CHECK(attackOf({true, false, 60}, true, true, false) == Attack::FromTheCar);
+    CHECK(attackOf({true, true, 200}, true, true, true) == Attack::Driver);
+}
