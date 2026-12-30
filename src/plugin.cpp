@@ -191,7 +191,7 @@ private:
             const bool isOver = holdUp_.isOver(now_, robbers, away);
             if (isOver && haul_.running()) haul_.ambushEnded();
             if (isOver || !haul_.running()) robbers_.leave();
-            else robbers_.attack(rig_.truck(), rig_.trailer(), player, now_);
+            else robbers_.attack(rig_.truck(), rig_.trailer(), player, random_, now_);
             return;
         }
         const float hauled = haul_.metresHauled(), step = hauled - std::exchange(robbedAt_, hauled);

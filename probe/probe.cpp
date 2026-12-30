@@ -729,12 +729,25 @@ void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
         VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burstOf(rig.truck), VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
 }
 
-// Waits a second and tells what each robber did in it.
-void watchRobbers(const Robbers& robbers) {
+// Bursts one tyre after the other, to learn which numbers there are.
+void tellTyres(const char* whose, Vehicle one) {
+    std::string row;
+    for (int tyre = 0; tyre < 10; tyre++) {
+        const bool before = VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE);
+        VEHICLE::SET_VEHICLE_TYRE_BURST(one, tyre, FALSE, 1000);
+        row += " " + std::to_string(tyre) + (before ? " was burst," : VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE) ? " bursts," : " stays whole,");
+    }
+    say("%s, tyres:%s", whose, row.c_str());
+}
+
+// Lets them attack for a second and tells what each robber did in it.
+void watchRobbers(Robbers& robbers, const Rig& rig) {
+    static saltgrass::Random random(GetTickCount64());
     std::vector<int> shots(robbers.people().size());
     int harm = 0;
     const int full = ENTITY::GET_ENTITY_HEALTH(me());
     for (const auto until = GetTickCount64() + 1000; GetTickCount64() < until; quietly(1)) {
+        robbers.attack(rig.truck, rig.trailer, me(), random, MISC::GET_GAME_TIMER() / 1000.0);
         for (size_t i = 0; i < shots.size(); i++) shots[i] += PED::IS_PED_SHOOTING(robbers.people()[i]) != FALSE;
         if (const int health = ENTITY::GET_ENTITY_HEALTH(me()); health < full) harm += full - health, ENTITY::SET_ENTITY_HEALTH(me(), full, Entity{}, FALSE, FALSE);
     }
@@ -817,10 +830,11 @@ const char* risk() {
             static_cast<unsigned>(PED::GET_PED_RELATIONSHIP_GROUP_HASH(me())), static_cast<unsigned>(PED::GET_RELATIONSHIP_BETWEEN_PEDS(a, b)), static_cast<unsigned>(PED::GET_RELATIONSHIP_BETWEEN_PEDS(a, me())));
     }
     ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);  // what they do to the driver is counted, and healed in the same frame
-    for (int i = 0; came && i < 40; i++) robbers.attack(rig.truck, rig.trailer, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("driving", robbers, rig), watchRobbers(robbers);
+    for (int i = 0; came && i < 40; i++) tellRobbers("driving", robbers, rig), watchRobbers(robbers, rig);
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
-    for (int i = 0; came && i < 35; i++) robbers.attack(rig.truck, rig.trailer, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("standing", robbers, rig), watchRobbers(robbers);
+    for (int i = 0; came && i < 35; i++) tellRobbers("standing", robbers, rig), watchRobbers(robbers, rig);
     robbers.leave();
+    tellTyres("the truck", rig.truck), tellTyres("the trailer", rig.trailer);
     ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
     for (int i = 0; i < 8; i++) quietly(1000);
     tellCompany("they were sent off", onlookers, 100);

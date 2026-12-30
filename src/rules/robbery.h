@@ -1,5 +1,7 @@
 // Hold-ups on the road: when they happen, and how they end.
 #pragma once
+#include <algorithm>
+#include <array>
 #include <optional>
 
 #include "random.h"
@@ -48,6 +50,17 @@ constexpr Wheels wheelsInSight(float across, float along, bool hasTrailer) {
     constexpr float kBeside = -6, kHalfWidth = 1.1f, kTruckAxle = -2.4f, kTrailerAxle = -4.8f;
     const bool ofTrailer = hasTrailer && along < kBeside;
     return {ofTrailer, across < 0 ? -kHalfWidth : kHalfWidth, ofTrailer ? kTrailerAxle : kTruckAxle};
+}
+
+// The chance that a shot at a tyre AWAY metres off bursts it.
+constexpr float burstChance(float away) {
+    constexpr float kClose = 10, kTooFar = 50, kBest = 0.2f;
+    return kBest * std::clamp((kTooFar - away) / (kTooFar - kClose), 0.0f, 1.0f);
+}
+
+// The game's numbers of the tyres on the side of WHEELS, the first to burst first.
+constexpr std::array<int, 3> tyresOn(const Wheels& wheels) {
+    return wheels.across < 0 ? std::array{4, 2, 0} : std::array{5, 3, 1};
 }
 
 // Robbers are after the driver's life and the truck. They stop when they can't any more, or when they have lost sight of the driver for a while.

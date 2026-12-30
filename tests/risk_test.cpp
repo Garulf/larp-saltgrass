@@ -108,3 +108,14 @@ TEST("from behind the trailer's wheels are shot at, from beside the truck's") {
     CHECK(!wheelsInSight(-3, -2, true).ofTrailer);
     CHECK(wheelsInSight(-3, -2, true).across < 0 && wheelsInSight(3, -2, true).across > 0);
 }
+
+TEST("a shot bursts a tyre more often from close by, and never from far off") {
+    CHECK(burstChance(3) == burstChance(10));
+    CHECK(burstChance(10) > burstChance(25) && burstChance(25) > 0);
+    CHECK(burstChance(60) == 0);
+}
+
+TEST("tyres burst on the side that is shot at, from the rear to the front") {
+    CHECK((tyresOn(wheelsInSight(-3, -2, true)) == std::array{4, 2, 0}));
+    CHECK((tyresOn(wheelsInSight(3, -2, true)) == std::array{5, 3, 1}));
+}

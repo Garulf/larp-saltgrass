@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "joaat.h"
 #include "name64.h"
+#include "rules/random.h"
 #include "rules/robbery.h"
 #include "rules/trail.h"
 #include "sdk/inc/main.h"
@@ -33,11 +35,13 @@ public:
         return true;
     }
 
-    void attack(Vehicle truck, Vehicle trailer, Ped player, double now) {
+    // Call in each frame.
+    void attack(Vehicle truck, Vehicle trailer, Ped player, saltgrass::Random& random, double now) {
+        if (hasJustShotAtTyres()) shootTyre(aimOf(shooter_, truck, trailer), random);
         constexpr double kStep = 4;
         constexpr float kRolls = 4;
         if (now < nextOrders_ && nextOrders_ - now <= kStep) return;
-        nextOrders_ = now + kStep;
+        nextOrders_ = now + kStep, shooter_ = {};
         const bool truckRolls = exists(truck) && PED::IS_PED_IN_VEHICLE(player, truck, FALSE, FALSE, FALSE) && ENTITY::GET_ENTITY_SPEED(truck) > kRolls;
         const bool carDrives = exists(car_) && VEHICLE::IS_VEHICLE_DRIVEABLE(car_, FALSE, FALSE);
         bool wheelIsManned = std::any_of(people_.begin(), people_.end(), [&](Ped one) { return fights(one) && isAtWheel(one); });
@@ -73,7 +77,7 @@ public:
             ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one));
         }
         if (exists(car_)) ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&car_));
-        people_.clear(), car_ = {};
+        people_.clear(), car_ = {}, shooter_ = {};
     }
 
 private:
@@ -86,15 +90,45 @@ private:
         return std::hypot(from.x - to.x, from.y - to.y, from.z - to.z);
     }
 
+    struct Aim {
+        Vehicle at;
+        saltgrass::Wheels wheels;
+        float away = 0;
+    };
+    static Aim aimOf(Ped one, Vehicle truck, Vehicle trailer) {
+        const Vector3 place = ENTITY::GET_ENTITY_COORDS(one, TRUE), beside = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(truck, place);
+        const saltgrass::Wheels wheels = saltgrass::wheelsInSight(beside.x, beside.y, exists(trailer));
+        const Vehicle at = wheels.ofTrailer ? trailer : truck;
+        const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(at, place);
+        return {at, wheels, std::hypot(from.x - wheels.across, from.y - wheels.along)};
+    }
+
+    bool hasJustShotAtTyres() {
+        const bool shot = std::exchange(shot_, fights(shooter_) && PED::IS_PED_SHOOTING(shooter_));
+        return shot_ && !shot;
+    }
+
+    // Bullets stop at the bodywork and never burst a tyre by themselves. Tyres that a vehicle does not have stay whole.
+    static void shootTyre(const Aim& aim, saltgrass::Random& random) {
+        constexpr float kDamage = 1000;
+        if (!exists(aim.at) || !random.chance(saltgrass::burstChance(aim.away))) return;
+        for (const int tyre : saltgrass::tyresOn(aim.wheels)) {
+            if (isBurst(aim.at, tyre)) continue;
+            VEHICLE::SET_VEHICLE_TYRE_BURST(aim.at, tyre, FALSE, kDamage);
+            if (isBurst(aim.at, tyre)) return;
+        }
+    }
+    static bool isBurst(Vehicle one, int tyre) { return VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE); }
+
     void order(Ped one, saltgrass::Attack what, Vehicle truck, Vehicle trailer, Ped player, bool wheelIsManned) {
         constexpr float kRange = 120, kRuns = 2, kWheelHeight = -0.7f;
         constexpr int kHundredPercent = 100, kPatience = 20000, kPullsOut = 8, kPassenger = 0;
         constexpr Hash kFullAuto = static_cast<Hash>(0xC6EE6B4C);
         switch (what) {
         case saltgrass::Attack::Truck: {
-            const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(truck, ENTITY::GET_ENTITY_COORDS(one, TRUE));
-            const saltgrass::Wheels wheels = saltgrass::wheelsInSight(from.x, from.y, exists(trailer));
-            TASK::TASK_DRIVE_BY(one, Entity{}, wheels.ofTrailer ? trailer : truck, {wheels.across, wheels.along, kWheelHeight}, kRange, kHundredPercent, FALSE, kFullAuto);
+            const Aim aim = aimOf(one, truck, trailer);
+            TASK::TASK_DRIVE_BY(one, Entity{}, aim.at, {aim.wheels.across, aim.wheels.along, kWheelHeight}, kRange, kHundredPercent, FALSE, kFullAuto);
+            shooter_ = one;
             break;
         }
         case saltgrass::Attack::FromTheCar:
@@ -127,6 +161,8 @@ private:
     }
 
     Vehicle car_;
+    Ped shooter_;  // at the wheels, from the car
+    bool shot_ = false;
     double nextOrders_ = 0;
     std::vector<Ped> people_;
 };
