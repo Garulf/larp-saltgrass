@@ -48,9 +48,9 @@ public:
     void show(const saltgrass::PhoneView& view, double now) {
         if (!root_) begin();
         if (tileNow_ != ear_.tileFocused()) tileNow_ = ear_.tileFocused(), DATABINDING::_DATABINDING_WRITE_DATA_BOOL(tile_, *tileNow_ ? TRUE : FALSE);
-        if (ear_.isOpen() && !wasOpen_) changedAt_ = now;
+        if (view.title != title_ || view.rows.size() != rows_) title_ = view.title, rows_ = view.rows.size(), changedAt_ = now, justOpened_ = false;
+        if (ear_.isOpen() && !wasOpen_) changedAt_ = now, justOpened_ = true;
         wasOpen_ = ear_.isOpen();
-        if (view.title != title_ || view.rows.size() != rows_) title_ = view.title, rows_ = view.rows.size(), changedAt_ = now;
         say(pages::Text::Title, view.title), say(pages::Text::Hint, view.hint);
         for (size_t i = 0; i < pages::kFacts; i++) {
             const bool isShown = i < view.facts.size();
@@ -65,8 +65,11 @@ public:
         }
         // Only a change of the index moves the focus, so it goes to 1 and back: at once, as a row that goes would take the focus with it,
         // and again when the new rows are there.
+        // Between two pages of one row it stays where it is: a row that isn't there would take it.
         const double since = now - changedAt_;
-        const int focus = since < kFlips || (since >= kSettles && since < kSettles + kFlips) ? 1 : 0;
+        const bool flips = since < kFlips || (since >= kSettles && since < kSettles + kFlips);
+        const bool hasSecondRow = switchNow_[static_cast<size_t>(after(pages::Switch::Row0Shown, 1))] == true;
+        const int focus = flips && (justOpened_ || hasSecondRow) ? 1 : 0;
         if (focus != focusNow_) DATABINDING::_DATABINDING_WRITE_DATA_INT(focus_, focus), focusNow_ = focus;
     }
 
@@ -109,7 +112,7 @@ private:
     }
 
     saltgrass::PhoneEar ear_{words()};
-    bool wasOpen_ = false;
+    bool wasOpen_ = false, justOpened_ = false;
     std::optional<bool> tileNow_;
     double changedAt_ = -1;
     std::string title_;
