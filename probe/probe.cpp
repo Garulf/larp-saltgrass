@@ -473,6 +473,22 @@ const char* haul() {
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
 }
 
+// work.sh does the rest, and says when it is done.
+const char* standAtYard() {
+    const saltgrass::Site& home = saltgrass::kSites[0];
+    const saltgrass::Point beside = saltgrass::pads::along(home.pad.bay.at, home.pad.bay.heading, 14, 6);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    const bool loaded = arrive({beside.x, beside.y, home.pad.height});
+    ENTITY::SET_ENTITY_COORDS(me(), {beside.x, beside.y, home.pad.height + 0.5f}, FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+    if (!loaded) return "the yard did not load";
+    quietly(3000);
+    say("step phone");
+    waitToHear("is waiting at", 90);
+    quietly(120000);
+    return "the time for the phone is up";
+}
+
 const char* watchPhone() {
     uint32_t apps[32];
     const int count = phoneHomeApps(apps, 32);
@@ -502,7 +518,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
