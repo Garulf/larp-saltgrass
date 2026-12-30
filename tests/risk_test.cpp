@@ -115,7 +115,30 @@ TEST("a shot bursts a tyre more often from close by, and never from far off") {
     CHECK(burstChance(60) == 0);
 }
 
-TEST("tyres burst on the side that is shot at, from the rear to the front") {
-    CHECK((tyresOn(wheelsInSight(-3, -2, true)) == std::array{4, 2, 0}));
-    CHECK((tyresOn(wheelsInSight(3, -2, true)) == std::array{5, 3, 1}));
+TEST("a truck's tyres burst on the side that is shot at, one after the other from the rear") {
+    int burst = 9;
+    const auto isBurst = [&](int tyre) { return tyre >= burst; };
+    for (const int tyre : {4, 2, 0}) CHECK(nextTyre(wheelsInSight(-3, -2, true), isBurst) == tyre), burst = tyre;
+    CHECK(!nextTyre(wheelsInSight(-3, -2, true), isBurst));
+    CHECK(nextTyre(wheelsInSight(3, -2, true), [](int) { return false; }) == 5);
+}
+
+TEST("a trailer has one tyre to burst on each side") {
+    CHECK(nextTyre(wheelsInSight(-3, -20, true), [](int) { return false; }) == 2);
+    CHECK(nextTyre(wheelsInSight(3, -20, true), [](int) { return false; }) == 3);
+    CHECK(!nextTyre(wheelsInSight(3, -20, true), [](int tyre) { return tyre == 3; }));
+}
+
+TEST("whoever is held up is a victim until a while after it, unless they fight back or haul something illegal") {
+    Victim victim;
+    CHECK(!victim.isOne(0));
+    victim.heldUp(10, false, false);
+    CHECK(victim.isOne(10) && victim.isOne(35) && !victim.isOne(45));
+    victim.heldUp(50, true, false);
+    CHECK(!victim.isOne(50));
+    victim.heldUp(51, false, false);
+    CHECK(!victim.isOne(51));
+    Victim smuggler;
+    smuggler.heldUp(10, false, true);
+    CHECK(!smuggler.isOne(10));
 }

@@ -108,17 +108,13 @@ private:
         return shot_ && !shot;
     }
 
-    // Bullets stop at the bodywork and never burst a tyre by themselves. Tyres that a vehicle does not have stay whole.
+    // Bullets stop at the bodywork and never burst a tyre by themselves.
     static void shootTyre(const Aim& aim, saltgrass::Random& random) {
         constexpr float kDamage = 1000;
         if (!exists(aim.at) || !random.chance(saltgrass::burstChance(aim.away))) return;
-        for (const int tyre : saltgrass::tyresOn(aim.wheels)) {
-            if (isBurst(aim.at, tyre)) continue;
-            VEHICLE::SET_VEHICLE_TYRE_BURST(aim.at, tyre, FALSE, kDamage);
-            if (isBurst(aim.at, tyre)) return;
-        }
+        const auto isBurst = [&](int tyre) { return VEHICLE::IS_VEHICLE_TYRE_BURST(aim.at, tyre, FALSE) != FALSE; };
+        if (const std::optional<int> tyre = saltgrass::nextTyre(aim.wheels, isBurst)) VEHICLE::SET_VEHICLE_TYRE_BURST(aim.at, *tyre, FALSE, kDamage);
     }
-    static bool isBurst(Vehicle one, int tyre) { return VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE); }
 
     void order(Ped one, saltgrass::Attack what, Vehicle truck, Vehicle trailer, Ped player, bool wheelIsManned) {
         constexpr float kRange = 120, kRuns = 2, kWheelHeight = -0.7f;

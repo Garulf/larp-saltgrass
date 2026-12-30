@@ -17,6 +17,7 @@
 #include "game/model.h"
 #include "game/onlookers.h"
 #include "game/robbers.h"
+#include "game/shield.h"
 #include "candidates.h"
 #include "places.h"
 #include "name64.h"
@@ -799,6 +800,7 @@ void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
         return burst;
     };
     say("  the trailer: body %.2f, tyres burst %d, can burst %d, the truck's %d", VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.trailer), burstOf(rig.trailer), VEHICLE::GET_VEHICLE_TYRES_CAN_BURST(rig.trailer), VEHICLE::GET_VEHICLE_TYRES_CAN_BURST(rig.truck));
+    say("  wanted level %d, blocked %d", PLAYER::GET_PLAYER_WANTED_LEVEL(me()), _UNNAMED::VI_IS_WANTED_LEVEL_BLOCKED(me()));
     say("%s: robbers %d, %.0f m off, truck %.1f m/s, body %.2f, engine %.2f, tyres burst %d, drives %d, driver's health %d", when, scene.robbers, scene.away, ENTITY::GET_ENTITY_SPEED(rig.truck),
         VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burstOf(rig.truck), VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
 }
@@ -809,6 +811,7 @@ void tellTyres(const char* whose, Vehicle one) {
     for (int tyre = 0; tyre < 10; tyre++) {
         const bool before = VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE);
         VEHICLE::SET_VEHICLE_TYRE_BURST(one, tyre, FALSE, 1000);
+        quietly(200);
         row += " " + std::to_string(tyre) + (before ? " was burst," : VEHICLE::IS_VEHICLE_TYRE_BURST(one, tyre, FALSE) ? " bursts," : " stays whole,");
     }
     say("%s, tyres:%s", whose, row.c_str());
@@ -897,6 +900,8 @@ const char* risk() {
     Robbers robbers;
     for (int i = 0; i < 60 && !trail.back(110); i++) driveOn(rig, trail, 1000), i % 5 ? void() : (rig.tell("on the way"), tellCompany("on the way", onlookers, i + 1));
     const bool came = robbers.come(trail, rig.truck);
+    Shield shield;
+    shield.hold(true, me());
     tellRoads("on the way"), say("robbers came: %d", came);
     if (robbers.people().size() == 2) {
         const Ped a = robbers.people()[0], b = robbers.people()[1];
@@ -907,7 +912,7 @@ const char* risk() {
     for (int i = 0; came && i < 40; i++) tellRobbers("driving", robbers, rig), watchRobbers(robbers, rig);
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
     for (int i = 0; came && i < 35; i++) tellRobbers("standing", robbers, rig), watchRobbers(robbers, rig);
-    robbers.leave();
+    robbers.leave(), shield.hold(false, me());
     tellTyres("the truck", rig.truck), tellTyres("the trailer", rig.trailer);
     ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
     for (int i = 0; i < 8; i++) quietly(1000);

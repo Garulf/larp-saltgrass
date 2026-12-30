@@ -20,6 +20,7 @@
 #include "game/ringer.h"
 #include "game/robbers.h"
 #include "game/route.h"
+#include "game/shield.h"
 #include "panel.h"
 #include "phone.h"
 #include "rules/welcome.h"
@@ -53,6 +54,7 @@ public:
         for (const Event event : haul_.takeEvents()) tell(event);
         if (haul_.running()) attend(), rig_.fill(now_);
         meetRobbers();
+        shield_.hold(victim_.isOne(now_), PLAYER::PLAYER_PED_ID());
         beLetIn();
         readyBay();
         servePhone();
@@ -70,6 +72,7 @@ private:
         if (!player.valid() || !ENTITY::DOES_ENTITY_EXIST(player) || CAM::IS_SCREEN_FADED_OUT()) return false;
         const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, TRUE);
         player_ = {at.x, at.y};
+        isViolent_ = PED::IS_PED_SHOOTING(player) || PED::IS_PED_IN_MELEE_COMBAT(player);
         rig_.look(player);
         world_.seconds = now_;
         world_.gameMinutes = (CLOCK::GET_CLOCK_YEAR() * 372 + CLOCK::GET_CLOCK_MONTH() * 31 + CLOCK::GET_CLOCK_DAY_OF_MONTH()) * 1440 + CLOCK::GET_CLOCK_HOURS() * 60 + CLOCK::GET_CLOCK_MINUTES();
@@ -137,8 +140,7 @@ private:
 
     void beLetIn() {
         const Ped player = PLAYER::PLAYER_PED_ID();
-        const bool isViolent = PED::IS_PED_SHOOTING(player) || PED::IS_PED_IN_MELEE_COMBAT(player);
-        welcome_.follow(now_, haul_.running() ? &haul_.contract() : nullptr, isViolent);
+        welcome_.follow(now_, haul_.running() ? &haul_.contract() : nullptr, isViolent_);
         const int yard = nearestYard();
         access_.keep(distance(yards_[static_cast<size_t>(yard)].at, player_) < kYardReach && welcome_.at(yard, now_), player, now_);
     }
@@ -189,6 +191,7 @@ private:
             const Ped player = PLAYER::PLAYER_PED_ID();
             const auto [robbers, away] = robbers_.look(player);
             const bool isOver = holdUp_.isOver(now_, robbers, away);
+            victim_.heldUp(now_, isViolent_, cargoOf(haul_.contract()).illegal);
             if (isOver && haul_.running()) haul_.ambushEnded();
             if (isOver || !haul_.running()) robbers_.leave();
             else robbers_.attack(rig_.truck(), rig_.trailer(), player, random_, now_);
@@ -199,7 +202,7 @@ private:
         const Contract& contract = haul_.contract();
         const Road road{hauled, distance(world_.trailer, site(contract.to).pad.bay.at), isNight(CLOCK::GET_CLOCK_HOURS()), onlookers_.isLonely(), cargoOf(contract).illegal};
         if (!strikes(road, step, random_) || !robbers_.come(trail_, rig_.truck())) return;
-        hadRobbers_ = true, holdUp_ = {};
+        hadRobbers_ = true, holdUp_ = {}, victim_ = {};
         haul_.ambush();
     }
 
@@ -261,6 +264,8 @@ private:
     Robbers robbers_;
     Trail trail_;
     HoldUp holdUp_;
+    Victim victim_;
+    Shield shield_;
     Stage aimedIn_ = Stage::Board;
     bool sawGoal_ = false;
     Welcome welcome_;
@@ -273,7 +278,7 @@ private:
     int lastTimer_ = 0, marker_ = 0;
     float litres_ = 0, robbedAt_ = 0;
     Wishes wishes_ = wishes();
-    bool wasOpen_ = false, hadRobbers_ = false, robberies_ = configGetBool("hauls", "robberies", TRUE) != FALSE;
+    bool wasOpen_ = false, isViolent_ = false, hadRobbers_ = false, robberies_ = configGetBool("hauls", "robberies", TRUE) != FALSE;
     double now_ = 0, postedAt_ = 0, nextTry_ = 0;
 };
 

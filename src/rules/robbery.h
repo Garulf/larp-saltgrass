@@ -58,9 +58,13 @@ constexpr float burstChance(float away) {
     return kBest * std::clamp((kTooFar - away) / (kTooFar - kClose), 0.0f, 1.0f);
 }
 
-// The game's numbers of the tyres on the side of WHEELS, the first to burst first.
-constexpr std::array<int, 3> tyresOn(const Wheels& wheels) {
-    return wheels.across < 0 ? std::array{4, 2, 0} : std::array{5, 3, 1};
+// The game's number of the tyre at WHEELS that bursts next, from the rear to the front.
+template <typename IsBurst>
+std::optional<int> nextTyre(const Wheels& wheels, IsBurst isBurst) {
+    constexpr std::array kOfTruck{4, 2, 0}, kOfTrailer{2, 2, 2};  // on the left; the one on the right comes after it
+    for (const int left : wheels.ofTrailer ? kOfTrailer : kOfTruck)
+        if (const int tyre = left + (wheels.across < 0 ? 0 : 1); !isBurst(tyre)) return tyre;
+    return std::nullopt;
 }
 
 // Robbers are after the driver's life and the truck. They stop when they can't any more, or when they have lost sight of the driver for a while.
@@ -76,6 +80,21 @@ public:
 
 private:
     std::optional<double> farSince_;
+};
+
+// Witnesses blame the driver for the shots of the robbers, and report them a while later. This tells who deserves protection from that.
+class Victim {
+public:
+    void heldUp(double now, bool fights, bool isIllegal) {
+        constexpr double kReportsTake = 30;
+        fought_ = fought_ || fights;
+        until_ = fought_ || isIllegal ? 0 : now + kReportsTake;
+    }
+    bool isOne(double now) const { return now < until_; }
+
+private:
+    bool fought_ = false;
+    double until_ = 0;
 };
 
 }  // namespace saltgrass
