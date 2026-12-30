@@ -1,12 +1,17 @@
-// For tests only. Probe.txt beside it says which test: "tow" hooks a semi-trailer to a truck, drives and reverses it, and
-// "phone" says which tile of the phone has the focus. Both log what the game says.
+// For tests only. Probe.txt beside it says which test: "tow" hooks a semi-trailer to a truck, drives and reverses it,
+// "survey" looks for loading bays at places where the map has freight, and "phone" says which tile of the phone has the
+// focus. All log what the game says.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
+#include "places.h"
+#include "rules/pad.h"
 
 namespace {
 
@@ -214,6 +219,90 @@ const char* tow() {
     return backed < 3 ? "it drove with the trailer, but did not reverse" : "it drove and reversed with the trailer";
 }
 
+// Heights as seen from above, so a roof or a crate is higher than the paving and a truck can't stand there.
+saltgrass::Ground measureGround(const Place& place, int& unknown) {
+    using saltgrass::Ground;
+    constexpr int kRaysPerFrame = 700;
+    Ground ground({place.x, place.y});
+    unknown = 0;
+    int rays = 0;
+    for (int row = 0; row < Ground::kSide; row++)
+        for (int column = 0; column < Ground::kSide; column++) {
+            const saltgrass::Point p = ground.at(column, row);
+            const Vector3 top = {p.x, p.y, place.z + 45}, below = {p.x, p.y, place.z - 12};
+            VhRayHit hit = {};
+            if (raycast(&top, &below, VH_RAY_ALL, me(), 0, &hit) > 0) ground.set(column, row, hit.pos.z);
+            else unknown++;
+            if (++rays % kRaysPerFrame == 0) quietly(1);
+        }
+    return ground;
+}
+
+std::vector<saltgrass::RoadPoint> roadsAround(const Place& place) {
+    std::vector<saltgrass::RoadPoint> roads;
+    for (float dx = -70; dx <= 70; dx += 20)
+        for (float dy = -70; dy <= 70; dy += 20) {
+            Vector3 road;
+            float heading = 0;
+            if (!roadNear({place.x + dx, place.y + dy, place.z}, road, heading)) continue;
+            const saltgrass::Point at{road.x, road.y};
+            if (distance(at, {place.x, place.y}) > 100) continue;
+            if (std::none_of(roads.begin(), roads.end(), [&](const saltgrass::RoadPoint& r) { return distance(r.at, at) < 1; })) roads.push_back({at, road.z});
+        }
+    return roads;
+}
+
+// Far places take a while to load, and the ground comes last.
+bool arrive(const Place& place) {
+    const Vector3 at = {place.x, place.y, place.z + 3}, below = {place.x, place.y, place.z - 12};
+    ENTITY::SET_ENTITY_COORDS(me(), at, FALSE, FALSE, FALSE, TRUE, 0);
+    for (int i = 0; i < 24; i++) {
+        quietly(500);
+        if (ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(me()) && raycast(&at, &below, VH_RAY_ALL, me(), 0, nullptr) > 0) return quietly(1000), true;
+    }
+    return false;
+}
+
+// Puts a trailer into the bay, and the player before it so the film shows both.
+void showBay(const saltgrass::Pad& pad) {
+    const float heading = pad.bay.heading / kDegrees;
+    const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height};
+    const saltgrass::Point front = saltgrass::pads::along(pad.bay.at, pad.bay.heading, 17, 5);
+    ENTITY::SET_ENTITY_COORDS(me(), {front.x, front.y, pad.height + 1}, FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::SET_ENTITY_HEADING(me(), heading + 3.1415927f);
+    CAM::VI_SET_GAMEPLAY_CAM_RELATIVE_HEADING_AND_PITCH(0, -0.1f);
+    Vehicle trailer;
+    if (setDown("the trailer", kSemiTrailer, at, heading, trailer)) say("it stands %.1f m from the bay", apart(placeOf(trailer), at));
+    remove(trailer);
+}
+
+const char* survey() {
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    int good = 0, number = 0;
+    for (const Place& place : kPlaces) {
+        say("place %d at %.0f %.0f %.1f", number++, place.x, place.y, place.z);
+        if (!arrive(place)) { say("it did not load"); continue; }
+        int unknown = 0;
+        const saltgrass::Ground ground = measureGround(place, unknown);
+        const std::vector<saltgrass::RoadPoint> roads = roadsAround(place);
+        const std::vector<saltgrass::Pad> pads = findPads(ground, {place.x, place.y}, roads, 12);
+        say("roads %d, heights unknown %d, bays %d", static_cast<int>(roads.size()), unknown, static_cast<int>(pads.size()));
+        const saltgrass::Pad* best = nullptr;
+        for (const saltgrass::Pad& pad : pads) {
+            const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height};
+            const bool onRoad = PATHFIND::IS_POINT_ON_ROAD(at, Entity{}) != FALSE;
+            say("bay %.1f %.1f %.2f heading %.0f wall %d road %d away %.0f", at.x, at.y, at.z, pad.bay.heading, pad.againstWall, onRoad, pad.fromMiddle);
+            if (!best && !onRoad) best = &pad;
+        }
+        if (!best) continue;
+        good++;
+        showBay(*best);
+    }
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+    say("bays at %d of %d places", good, static_cast<int>(std::size(kPlaces)));
+    return "every place was looked at";
+}
+
 const char* watchPhone() {
     uint32_t apps[32];
     const int count = phoneHomeApps(apps, 32);
@@ -243,7 +332,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : "Probe.txt names no test";
+        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
