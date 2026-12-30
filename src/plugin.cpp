@@ -55,7 +55,7 @@ public:
         haul_.tick(world_);
         rig_.burn(burnt());
         for (const Event event : haul_.takeEvents()) tell(event);
-        if (haul_.running()) attend();
+        if (haul_.running()) attend(), rig_.fill();
         meetRobbers();
         beLetIn();
         servePhone();

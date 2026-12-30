@@ -50,10 +50,19 @@ public:
             const bool isUpright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
             const saltgrass::Built built = saltgrass::builtAs(scan(made, pad.height));
             if (!isUpright || (i < kTries - 1 && !saltgrass::carries(built, cargoOf(contract).body))) { remove(made); continue; }
-            if (const std::optional<uint32_t> load = saltgrass::loadOf(contract, built)) fill(made, *load);
+            load_ = saltgrass::loadOf(contract, built);
             return trailer_ = made, coupler_ = {}, true;
         }
         return false;
+    }
+
+    // Call in each frame. A load can take seconds to come from the disk, so it is put on once it is there.
+    void fill() {
+        if (!load_ || !hasTrailer()) return;
+        PROPSET::_REQUEST_PROP_SET_2(*load_);
+        if (!PROPSET::_HAS_PROP_SET_LOADED_2(*load_)) return;
+        PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer_, *load_);
+        load_.reset();
     }
 
     // The company's truck stands before the bay with its back to it. FALSE when the game made none.
@@ -96,7 +105,7 @@ public:
     void release() {
         if (exists(trailer_)) letGo(trailer_);
         if (exists(truck_) && !drives_) letGo(truck_);
-        trailer_ = {};
+        trailer_ = {}, load_.reset();
     }
 
 private:
@@ -120,13 +129,6 @@ private:
         return found;
     }
 
-    // The game's own load for this body, put on as the game does it.
-    static void fill(Vehicle trailer, uint32_t load) {
-        PROPSET::_REQUEST_PROP_SET_2(load);
-        for (int i = 0; i < 40 && !PROPSET::_HAS_PROP_SET_LOADED_2(load); i++) scriptWait(100);
-        PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer, load);
-    }
-
     bool isHooked() const {
         if (!exists(truck_) || !exists(trailer_) || !VEHICLE::IS_VEHICLE_ATTACHED_TO_TRAILER(truck_)) return false;
         Entity towed;
@@ -135,6 +137,7 @@ private:
     }
 
     Vehicle truck_, trailer_;
+    std::optional<uint32_t> load_;  // the game's own set of props, still to be put on
     bool drives_ = false, inVehicle_ = false;
     saltgrass::Coupler coupler_;
 };
