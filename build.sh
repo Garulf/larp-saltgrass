@@ -10,6 +10,16 @@ if [ ! -e build/ready/game.h.gch ] || [ sdk/inc/natives.h -nt build/ready/game.h
     printf '#include <windows.h>\n#include "sdk/inc/natives.h"\n' > build/ready/game.h
     $CXX -x c++-header -o build/ready/game.h.gch build/ready/game.h
 fi
-$CXX -shared -static -s -include game.h -o build/Probe.asi probe/probe.cpp sdk/lib/ViceHook.lib & probe=$!
-$CXX -shared -static -s -include game.h -o build/Saltgrass.asi src/plugin.cpp sdk/lib/ViceHook.lib
+# Made anew only when a file it is made of has changed.
+is_current() {
+    [ -e "build/$1.asi" ] && [ -e "build/$1.d" ] || return 1
+    for part in $(sed -e 's/^[^:]*://' -e 's/\\$//' "build/$1.d") build.sh; do
+        [ -e "$part" ] && [ ! "$part" -nt "build/$1.asi" ] || return 1
+    done
+}
+plugin() {
+    is_current "$1" || $CXX -shared -static -s -include game.h -MMD -MF "build/$1.d" -o "build/$1.asi" "$2" sdk/lib/ViceHook.lib
+}
+plugin Probe probe/probe.cpp & probe=$!
+plugin Saltgrass src/plugin.cpp
 wait $probe
