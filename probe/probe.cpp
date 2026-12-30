@@ -605,42 +605,82 @@ std::vector<Entity> liveSets(Vehicle trailer) {
     return sets;
 }
 
-// Takes the pieces of a set away that lie outside FROM to TO, along the trailer. The SDK gives an item as a plain number, but it is an entity.
-void trim(const char* what, Vehicle trailer, Entity set, float from, float to) {
+struct Piece {
+    Entity thing;
+    Vector3 at;  // on the trailer
+};
+
+// The set gives numbers, and another function the things behind them.
+std::vector<Piece> piecesOf(Vehicle trailer, Entity set) {
     const int items = ITEMSET::CREATE_ITEMSET(TRUE);
     const int told = PROPSET::_GET_ENTITIES_FROM_PROP_SET(set, items, 0, FALSE, FALSE), size = ITEMSET::GET_ITEMSET_SIZE(items);
-    int gone = 0;
-    std::string where;
+    std::vector<Piece> pieces;
+    int numbers = 0, swapped = 0;
     for (int i = 0; i < size; i++) {
-        Entity piece = vh::invoke<Entity>(0xF05489EDD8A5D1D3ull, i, items);  // which comes first is not known for sure
-        if (!piece.valid()) piece = vh::invoke<Entity>(0xF05489EDD8A5D1D3ull, items, i);
-        if (!piece.valid() || !ENTITY::DOES_ENTITY_EXIST(piece)) continue;
-        const float y = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer, placeOf(piece)).y;
-        char one[16];
-        std::snprintf(one, sizeof(one), " %.1f", y);
-        where += one;
-        if (y >= from && y <= to) continue;
-        ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&piece)), gone++;
+        int item = ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(i, items);
+        if (!item) item = ITEMSET::GET_INDEXED_ITEM_IN_ITEMSET(items, i), swapped += item != 0;
+        numbers += item != 0;
+        Entity thing = item ? MISC::_GET_OBJECT_FROM_INDEXED_ITEM(item) : Entity{};
+        if (!thing.valid() || !ENTITY::DOES_ENTITY_EXIST(thing)) continue;
+        pieces.push_back({thing, ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer, placeOf(thing))});
     }
-    say("%s: told %d, pieces %d, taken away %d, along the trailer%s", what, told, size, gone, where.substr(0, 200).c_str());
     ITEMSET::DESTROY_ITEMSET(items);
+    say("told %d, in the set %d, numbers %d (%d the other way round), things %d", told, size, numbers, swapped, static_cast<int>(pieces.size()));
+    std::string where;
+    for (const Piece& piece : pieces) {
+        char one[32];
+        std::snprintf(one, sizeof(one), " %08X:%.1f", static_cast<unsigned>(model::of(piece.thing) >> 32), piece.at.y);
+        where += one;
+    }
+    for (size_t i = 0; i < where.size(); i += 200) say("pieces%s", where.substr(i, 200).c_str());
+    return pieces;
 }
 
-// Can a load be cut to half, and can two halves make a mixed one?
+int stillThere(const std::vector<Piece>& pieces) {
+    return static_cast<int>(std::count_if(pieces.begin(), pieces.end(), [](const Piece& piece) { return ENTITY::DOES_ENTITY_EXIST(piece.thing) != FALSE; }));
+}
+
+// Takes away the pieces behind the line, or those before it, and gives the rest.
+std::vector<Piece> keepHalf(const char* what, Vehicle trailer, bool front) {
+    const std::vector<Entity> sets = liveSets(trailer);
+    if (sets.empty()) return say("%s: no set", what), std::vector<Piece>{};
+    std::vector<Piece> kept, gone;
+    for (const Piece& piece : piecesOf(trailer, sets.back())) ((piece.at.y >= 0) == front ? kept : gone).push_back(piece);
+    for (Piece& piece : gone) {
+        Entity one = piece.thing;
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(one, TRUE, TRUE), ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
+    }
+    quietly(300);
+    say("%s: kept %d, there %d; taken away %d, still there %d", what, static_cast<int>(kept.size()), stillThere(kept), static_cast<int>(gone.size()), stillThere(gone));
+    return kept;
+}
+
+// Can a load be cut to half, and can what is left stay when a second one comes?
 void tryMixing(Vehicle trailer, float ground) {
     constexpr Hash kTiles = 0x37124911, kCrates = 0xEDCD3328, kSpools = 0x62729C75;
-    clearSets(trailer);
-    putSet(trailer, kTiles);
-    std::vector<Entity> sets = liveSets(trailer);
-    say("tiles: %d sets", static_cast<int>(sets.size()));
-    if (!sets.empty()) trim("half the tiles", trailer, sets[0], 0, 9);
-    lookFromCab(0, 3000), tellDeck(trailer, ground);
-    clearSets(trailer);
-    putSet(trailer, kCrates), putSet(trailer, kSpools);
-    sets = liveSets(trailer);
-    say("crates and spools: %d sets", static_cast<int>(sets.size()));
-    if (sets.size() == 2) trim("crates in front", trailer, sets[0], 0, 9), trim("spools behind", trailer, sets[1], -9, 0);
+    clearSets(trailer), putSet(trailer, kTiles);
+    keepHalf("half the tiles", trailer, true);
     lookFromCab(0, 4000), tellDeck(trailer, ground);
+
+    clearSets(trailer), putSet(trailer, kCrates);
+    const std::vector<Piece> crates = keepHalf("crates in front", trailer, true);
+    const float ahead = ENTITY::GET_ENTITY_HEADING(trailer);
+    for (const Piece& piece : crates) {
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(piece.thing, TRUE, TRUE);
+        const float turn = std::remainder(ENTITY::GET_ENTITY_HEADING(piece.thing) - ahead, 6.2831853f);
+        ENTITY::DETACH_ENTITY(piece.thing, FALSE, FALSE);
+        ENTITY::ATTACH_ENTITY_TO_ENTITY(piece.thing, trailer, 0, piece.at, {0, 0, turn}, FALSE, FALSE, TRUE, FALSE, 2);
+    }
+    lookFromCab(0, 3000);
+    say("crates held by the trailer: %d", stillThere(crates));
+    putSet(trailer, kSpools);
+    keepHalf("spools behind", trailer, false);
+    say("crates with the spools: %d", stillThere(crates));
+    lookFromCab(0, 5000), tellDeck(trailer, ground);
+    for (const Piece& piece : crates) {
+        Entity one = piece.thing;
+        if (ENTITY::DOES_ENTITY_EXIST(one)) ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
+    }
 }
 
 // The player hangs beside the bay, looking at its middle: AHEAD of it, to its SIDE and ABOVE the ground.
