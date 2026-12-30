@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <array>
-#include <cstring>
 #include <optional>
 #include <string>
 #include <utility>
@@ -17,8 +16,12 @@
 
 class PhonePage {
 public:
-    // It only copies the phone's messages: taking one would keep it from the game.
-    static bool listen() { return nativeWatch(0x0D8086C86FDC8EFCull, &onPeek); }  // EVENTS_UI_PEEK_MESSAGE
+    // Hotbox overhears the phone and passes it on: ViceHook lets only four plugins watch the same native, and those places are taken.
+    static void overhear(uint32_t event, uint32_t parameter) {
+        AcquireSRWLockExclusive(&lock_);
+        if (heard_.size() < 64) heard_.push_back({event, parameter});
+        ReleaseSRWLockExclusive(&lock_);
+    }
 
     bool isOpen() const { return isOpen_; }
     bool takeOpened() { return std::exchange(wasOpened_, false); }
@@ -70,15 +73,6 @@ private:
     };
     static constexpr double kGuard = 0.4, kSettles = 0.3, kSamePress = 0.12;
     static_assert(pages::kRows == saltgrass::Phone::kRows);
-
-    static void onPeek(uint64_t, const uint64_t* args, int argc, const uint64_t* ret) {
-        if (argc < 2 || !ret || !(ret[0] & 0xFF) || static_cast<uint32_t>(args[0]) != uint32_t(joaat("cellphone")) || !args[1]) return;
-        uint64_t cells[2];
-        std::memcpy(cells, reinterpret_cast<const void*>(args[1]), sizeof(cells));
-        AcquireSRWLockExclusive(&lock_);
-        if (heard_.size() < 64) heard_.push_back({static_cast<uint32_t>(cells[0]), static_cast<uint32_t>(cells[1])});
-        ReleaseSRWLockExclusive(&lock_);
-    }
 
     void hear(Message m, double now) {
         constexpr uint32_t kFocused = uint32_t(joaat("item_focused")), kSelected = uint32_t(joaat("item_selected"));

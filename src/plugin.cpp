@@ -250,7 +250,6 @@ void scriptMain() {
         for (;;) scriptWait(60000);
     }
     static App app(g_module);
-    if (!PhonePage::listen()) log("The phone can't be heard, so the job has no page on it.");
     log("Saltgrass Freight is ready, " + std::to_string(std::size(kSites)) + " yards.");
     for (;;) {
         app.step();
@@ -267,10 +266,11 @@ struct WorkPage {
     const char* about;
     const unsigned char* screen;
     uint32_t screenBytes;
+    void (*hear)(uint32_t event, uint32_t parameter);  // what the phone's script is told
 };
 extern "C" __declspec(dllexport) BOOL larpWorkPage(WorkPage* page) {
     if (!page || page->size < sizeof(WorkPage)) return FALSE;
-    *page = {sizeof(WorkPage), "Saltgrass Freight", "Loads by truck, yard to yard", pages::kScreen, sizeof(pages::kScreen)};
+    *page = {sizeof(WorkPage), "Saltgrass Freight", "Loads by truck, yard to yard", pages::kScreen, sizeof(pages::kScreen), &PhonePage::overhear};
     return TRUE;
 }
 
