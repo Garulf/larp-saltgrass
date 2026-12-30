@@ -6,6 +6,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "pages")]
 
+import flow  # noqa: E402
 import freight  # noqa: E402
 import kit  # noqa: E402
 import rbf  # noqa: E402
@@ -23,16 +24,20 @@ def enum(kind, values):
     )
 
 
-def header():
-    content = rbf.to_bytes(freight.screen())  # building it collects the names
+def data(name, content):
     rows = ",\n".join(", ".join(str(b) for b in content[i : i + 32]) for i in range(0, len(content), 32))
+    return f"inline constexpr unsigned char {name}[] = {{\n{rows}}};"
+
+
+def header():
+    screen = data("kScreen", rbf.to_bytes(freight.screen()))  # building it collects the names
     room = ", ".join(str((freight.rows_top(n) - freight.FACTS_TOP) // freight.FACT_HEIGHT) for n in range(freight.ROWS + 1))
     return "\n".join([
         "// Written by tools/make_pages.py from pages/. Do not edit.", "#pragma once", "#include <cstddef>", "namespace pages {",
         enum("Text", kit.names.texts), enum("Switch", kit.names.switches),
         f"inline constexpr size_t kFacts = {freight.FACTS}, kRows = {freight.ROWS};",
         f"inline constexpr size_t kFactsAbove[] = {{{room}}};  // that fit when there are 0, 1, 2... rows",
-        f"inline constexpr unsigned char kScreen[] = {{\n{rows}}};", "}  // namespace pages", "",
+        screen, data("kFlow", rbf.to_bytes(flow.flow())), data("kIcon", (HERE.parent / "assets" / "icon.bc7").read_bytes()), "}  // namespace pages", "",
     ])
 
 

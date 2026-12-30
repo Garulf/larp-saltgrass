@@ -4,6 +4,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "pages")]
 
+import flow  # noqa: E402
 import freight  # noqa: E402
 import kit  # noqa: E402
 import rbf  # noqa: E402
@@ -21,7 +22,19 @@ def test_the_file_reads_back_as_written():
 
 def test_nothing_sends_the_words_that_break_the_phone():
     parameters = {e.text for e in SCREEN.iter("HashParameter")}
-    assert parameters and all(p.startswith(("LARPSALTGRASS_", "LARPJOB_")) for p in parameters)
+    assert parameters and all(p.startswith("LARPSALTGRASS_") for p in parameters)
+
+
+def test_every_message_goes_to_our_own_channel():
+    assert {e.text for e in SCREEN.iter("EventChannel")} == {kit.CHANNEL}
+
+
+def test_the_flow_shows_the_screen_and_back_leaves_the_app():
+    tree = flow.flow()
+    assert same(rbf.from_bytes(rbf.to_bytes(tree)), tree)
+    links = {e.text for e in SCREEN.iter("Link")}
+    assert links == {"exit_app"} <= {e.get("key") for e in tree.iter("Item")}
+    assert {e.text for e in tree.iter("SceneName")} == {flow.SCREEN} != {flow.FLOW}
 
 
 def test_names_are_unique_and_lower_case_when_bound():

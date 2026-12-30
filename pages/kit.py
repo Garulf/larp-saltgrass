@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 
 WIDTH, HEIGHT = 864, 1536
 ROOT = "ScriptDatastoreRoot.larpsaltgrass"
+CHANNEL = "LARP_SALTGRASS"  # the same in src/phone_edit.h
 
 GREEN = "COLOR_APP_FITNESS_GREEN"
 INK = "COLOR_TEXT_DARK_EMPHASIS_XHIGH"

@@ -700,6 +700,17 @@ const char* access() {
     return "every yard was visited";
 }
 
+// The test's scripts find a tile by the number that is logged here.
+void followFocus(int seconds) {
+    uint32_t before = 0;
+    for (int i = 0; i < seconds * 10; i++) {
+        const uint32_t now = phoneFocusedApp();
+        if (now != before) say("focus on tile %08X", now);
+        before = now;
+        WAIT(100);
+    }
+}
+
 // work.sh does the rest, and says when it is done.
 const char* standAtYard() {
     const saltgrass::Site& home = saltgrass::kSites[0];
@@ -711,22 +722,14 @@ const char* standAtYard() {
     if (!loaded) return "the yard did not load";
     quietly(3000);
     say("step phone");
-    waitToHear("is waiting at", 90);
-    quietly(120000);
+    followFocus(150);
     return "the time for the phone is up";
 }
 
 const char* watchPhone() {
     uint32_t apps[32];
-    const int count = phoneHomeApps(apps, 32);
-    say("the game's own tiles: %d", count);
-    uint32_t before = 0;
-    for (int i = 0; i < 4 * 60 * 10; i++) {
-        const uint32_t now = phoneFocusedApp();
-        if (now != before) say("focus on tile %08X", now);
-        before = now;
-        WAIT(100);
-    }
+    say("the game's own tiles: %d", phoneHomeApps(apps, 32));
+    followFocus(4 * 60);
     return "the time for the phone is up";
 }
 

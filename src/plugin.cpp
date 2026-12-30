@@ -12,7 +12,9 @@
 #include "game/drawing.h"
 #include "game/image.h"
 #include "game/keys.h"
+#include "game/layout_hook.h"
 #include "game/phone_page.h"
+#include "game/phone_tile.h"
 #include "game/prompt.h"
 #include "game/record_file.h"
 #include "game/rig.h"
@@ -27,6 +29,7 @@ namespace {
 using namespace saltgrass;
 
 HMODULE g_module = nullptr;
+bool g_hooked = false;
 
 void log(const std::string& words) {
     if (!modLog(words.c_str())) logLine(words.c_str());
@@ -263,8 +266,10 @@ void scriptMain() {
         for (;;) scriptWait(60000);
     }
     static App app(g_module);
+    static PhoneTile tile(g_hooked);
     log("Saltgrass Freight is ready, " + std::to_string(std::size(kSites)) + " yards.");
     for (;;) {
+        if (const std::optional<std::string> news = tile.news()) log(*news);
         app.step();
         scriptWait(0);
     }
@@ -272,23 +277,8 @@ void scriptMain() {
 
 }  // namespace
 
-// Hotbox asks for this and shows our page behind its tile. The struct is Hotbox's src/game/other_job.h.
-struct WorkPage {
-    uint32_t size;
-    const char* name;
-    const char* about;
-    const unsigned char* screen;
-    uint32_t screenBytes;
-    void (*hear)(uint32_t event, uint32_t parameter);  // what the phone's script is told
-};
-extern "C" __declspec(dllexport) BOOL larpWorkPage(WorkPage* page) {
-    if (!page || page->size < sizeof(WorkPage)) return FALSE;
-    *page = {sizeof(WorkPage), "Saltgrass Freight", "Loads by truck, yard to yard", pages::kScreen, sizeof(pages::kScreen), &PhonePage::overhear};
-    return TRUE;
-}
-
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) g_module = module, scriptRegister(module, scriptMain);
+    if (reason == DLL_PROCESS_ATTACH) g_module = module, g_hooked = layout_hook::install(module), scriptRegister(module, scriptMain);
     else if (reason == DLL_PROCESS_DETACH) scriptUnregister(module);
     return TRUE;
 }

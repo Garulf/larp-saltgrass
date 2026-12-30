@@ -23,7 +23,7 @@ def fact(index):
 
 def row(index):
     shown = Names.use(names.switches, f"row_{index}_shown")
-    event = [node("EventChannel", text="CELLPHONE"), node("HashParameter", text=f"LARPSALTGRASS_ROW_{index}")]
+    event = [node("EventChannel", text=CHANNEL), node("HashParameter", text=f"LARPSALTGRASS_ROW_{index}")]
     focused = node(
         "Item",
         node("MemberPath", node("PathType", text="PATH_LOCAL"), node("Path", text="Visible")),
@@ -90,7 +90,7 @@ def rows():
 
 
 def screen():
-    """Back follows a link of Hotbox's flow, and says so to both plugins. The script event EXIT would close the whole phone."""
+    """Back is a link of the flow, and says so to the plugin. The script event EXIT would close the whole phone."""
     stretch = node(
         "LayoutParams",
         node("widthContentMode", text="CONTENT_MODE_AUTO"),
@@ -101,8 +101,8 @@ def screen():
     back = node(
         "Item",
         node("Name", text="back"),
-        node("ScriptEventOp", node("EventChannel", text="CELLPHONE"), node("HashParameter", text="LARPJOB_BACK")),
-        node("FlowOp", node("Link", text="to_work")),
+        node("ScriptEventOp", node("EventChannel", text=CHANNEL), node("HashParameter", text="LARPSALTGRASS_BACK")),
+        node("FlowOp", node("Link", text="exit_app")),
         node("HintText", text="IB_BACK"),
         node("HintVisible", value="bool:false"),
         node("Message", text="rage__fwuiInputMessageBack"),
