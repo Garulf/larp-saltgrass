@@ -27,7 +27,7 @@ enum class Attack { Driver, Tyres, FromTheCar, TakeTruck, DriveOff, Wait };
 
 struct Robber {
     bool inCar = false, atWheel = false, seesDriver = false;
-    bool isThief = false, hasTruck = false;  // the one to take the truck, and whether they sit at its wheel
+    bool isThief = false, hasTruck = false;  // goes for the cab, or sits in it already
     float away = 0;  // from the driver
 };
 
@@ -37,11 +37,17 @@ struct Prey {
     bool resists = false;  // the driver has fought back
 };
 
+// Whether one of them goes for the cab, the nearest being NEAREST metres from the truck. They drag the driver out of a standing one.
+constexpr bool canBeTaken(const Prey& truck, float nearest) {
+    constexpr float kAtHand = 35;
+    return truck.drives && !truck.isTaken && !truck.rolls && (!truck.isManned || nearest <= kAtHand);
+}
+
 // What a robber does next. They want the truck, and the driver out of it, dead or alive. Whoever leaves it to them is left alone.
 constexpr Attack attackOf(const Robber& robber, const Prey& truck, bool carDrives, bool wheelIsManned) {
     constexpr float kLeftBehind = 35;
     if (robber.hasTruck) return Attack::DriveOff;
-    if (!truck.isManned && !truck.isTaken && !truck.rolls && truck.drives && robber.isThief) return Attack::TakeTruck;
+    if (robber.isThief) return Attack::TakeTruck;
     if (robber.inCar && !robber.atWheel && !wheelIsManned && carDrives) return Attack::FromTheCar;
     if (!truck.isManned && !truck.resists && truck.drives) {
         if (!robber.inCar && carDrives) return Attack::FromTheCar;

@@ -124,14 +124,21 @@ TEST("a robber left behind takes the car again, while it drives") {
     CHECK(attackOf(kChauffeur, kRolling, true, true) == Attack::Driver);
 }
 
-TEST("one of them takes the truck once the driver is out of it and it stands") {
-    for (const Robber& one : {kPassenger, kChauffeur, kOnFoot}) {
-        CHECK(attackOf(thief(one), kLeft, true, true) == Attack::TakeTruck);
-        CHECK(attackOf(thief(one), kFoughtFor, false, false) == Attack::TakeTruck);
-        CHECK(attackOf(thief(one), kStanding, true, true) == Attack::Driver);
-        CHECK(attackOf(thief(one), {.rolls = true, .isManned = false}, true, true) != Attack::TakeTruck);
-        CHECK(attackOf(thief(one), {.drives = false, .isManned = false}, true, true) == Attack::Driver);
-    }
+TEST("a standing truck can be taken: from anywhere when it is empty, from close by when somebody has to be dragged out") {
+    CHECK(canBeTaken(kStanding, 10) && !canBeTaken(kStanding, 60));
+    CHECK(canBeTaken(kLeft, 10) && canBeTaken(kLeft, 200));
+    CHECK(!canBeTaken(kRolling, 10) && !canBeTaken({.rolls = true, .isManned = false}, 10));
+    CHECK(!canBeTaken({.drives = false, .isManned = false}, 10));
+    CHECK(!canBeTaken(kTaken, 10));
+}
+
+TEST("the thief goes for the cab, from the car or on foot, whether the driver fights or not") {
+    for (const Robber& one : {kPassenger, kChauffeur, kOnFoot})
+        for (const Prey& truck : {kStanding, kLeft, kFoughtFor}) CHECK(attackOf(thief(one), truck, true, true) == Attack::TakeTruck);
+}
+
+TEST("nobody waits beside a truck that no longer drives") {
+    CHECK(attackOf(kOnFoot, {.drives = false, .isManned = false}, true, true) == Attack::Driver);
 }
 
 TEST("whoever has the truck drives off with it, whatever else happens") {

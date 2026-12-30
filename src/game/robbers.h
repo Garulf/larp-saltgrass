@@ -46,7 +46,8 @@ public:
             truckExists && !ENTITY::IS_ENTITY_DEAD(player) && PED::IS_PED_IN_VEHICLE(player, truck_, FALSE, FALSE, FALSE), haveTruck(), resists};
         nextOrders_ = now + (prey.rolls ? kStep : kQuickStep), shooter_ = {};
         const bool carDrives = exists(car_) && VEHICLE::IS_VEHICLE_DRIVEABLE(car_, FALSE, FALSE);
-        const Ped thief = prey.isManned ? Ped{} : nearestToTruck();
+        const Ped nearest = nearestToTruck();
+        const Ped thief = nearest.valid() && saltgrass::canBeTaken(prey, awayFrom(truck_, nearest)) ? nearest : Ped{};
         bool wheelIsManned = std::any_of(people_.begin(), people_.end(), [&](Ped one) { return fights(one) && isAtWheel(one) && one != thief; });
         for (const Ped one : people_) {
             if (!fights(one)) continue;
