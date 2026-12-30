@@ -952,8 +952,47 @@ const char* watchTheft(Robbers& robbers, const Rig& rig, bool isAlive) {
     return "the robbers did not get away with the truck";
 }
 
+// Somebody 9 m away is told to take the wheel of the truck. Tells whether they walk there and climb in, or are simply put into the seat.
+void tryGettingIn(const Rig& rig, int flags, int patience, bool isManned) {
+    constexpr int kWheel = -1;
+    if (isManned) PED::SET_PED_INTO_VEHICLE(me(), rig.truck, kWheel);
+    else ENTITY::SET_ENTITY_COORDS(me(), ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {-5, 5, 0}), FALSE, FALSE, FALSE, TRUE, 0);
+    Ped one;
+    const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {-9, -2, 0});
+    if (!spawnPed(names::name64("a_m_x_aa_criminalrural_casual_mixed_mid_00"), from, 0, &one)) return say("nobody came to get in");
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(one, TRUE);
+    quietly(700);
+    TASK::TASK_ENTER_VEHICLE(one, rig.truck, patience, kWheel, 2, flags);
+    const auto began = GetTickCount64();
+    const auto since = [&] { return static_cast<int>(GetTickCount64() - began); };
+    Vector3 last = placeOf(one), lastMine = placeOf(me());
+    float jump = 0, myJump = 0, closest = 99;
+    int seated = -1, out = -1, status = -1;
+    while (since() < 11000 && (seated < 0 || since() < seated + 1500)) {
+        CAM::VI_SET_GAMEPLAY_CAM_RELATIVE_HEADING_AND_PITCH(isManned ? 1.2f : 0.0f, -0.1f);
+        const Vector3 now = placeOf(one), mine = placeOf(me());
+        jump = std::max(jump, apart(last, now)), myJump = std::max(myJump, apart(lastMine, mine)), last = now, lastMine = mine;
+        if (seated < 0) closest = std::min(closest, apart(now, placeOf(rig.truck))), status = TASK::GET_SCRIPT_TASK_STATUS(one, joaat("SCRIPT_TASK_ENTER_VEHICLE"), TRUE);
+        if (seated < 0 && VEHICLE::GET_PED_IN_VEHICLE_SEAT(rig.truck, kWheel) == one) seated = since();
+        if (isManned && out < 0 && !PED::IS_PED_IN_ANY_VEHICLE(me(), FALSE, FALSE, FALSE)) out = since();
+        quietly(1);
+    }
+    say("flags %d, patience %d, %s: at the wheel after %d ms, driver out after %d ms, longest step %.1f m, the driver's %.1f m, came to %.1f m, task status %d", flags, patience, isManned ? "manned" : "empty", seated, out, jump, myJump, closest, status);
+    TASK::TASK_VEHICLE_DRIVE_WANDER(one, rig.truck, 5, 786603, FALSE), quietly(100);
+    say("  wandering: status %d", TASK::GET_SCRIPT_TASK_STATUS(one, joaat("SCRIPT_TASK_VEHICLE_DRIVE_WANDER"), TRUE));
+    remove(one);
+    TASK::CLEAR_PED_TASKS(me(), TRUE, FALSE);
+    quietly(500);
+}
+
+const char* gettingIn(const Rig& rig) {
+    for (const bool isManned : {false, true})
+        for (const auto [flags, patience] : {std::pair{8, 20000}, {1, 20000}, {9, 20000}, {0, 20000}, {1, -1}, {8, -1}}) tryGettingIn(rig, flags, patience, isManned);
+    return "the ways to get in were tried";
+}
+
 // Robbers on an empty road at night. The driver stops for them, and gets out or is KILLED.
-const char* risk(bool isKilled) {
+const char* risk(bool isKilled, bool isAboutGettingIn = false) {
     Rig rig;
     const saltgrass::Pad& pad = saltgrass::kSites[2].pad;
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
@@ -970,6 +1009,7 @@ const char* risk(bool isKilled) {
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
     if (const char* problem = makeRigAt(road, heading, rig)) return problem;
     ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
+    if (isAboutGettingIn) return CLOCK::SET_CLOCK_TIME(12, 0, 0, FALSE), gettingIn(rig);
     Onlookers onlookers;
     tellCompany("on the road", onlookers, 0);
 
@@ -989,9 +1029,8 @@ const char* risk(bool isKilled) {
     ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);  // what they do to the driver is counted, and healed in the same frame
     for (int i = 0; came && i < 40; i++) tellRobbers("driving", robbers, rig), watchRobbers(robbers, rig);
     if (!came) return "no robbers came";
-    TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
     const auto isInTruck = [&] { return PED::IS_PED_IN_VEHICLE(me(), rig.truck, FALSE, FALSE, FALSE) != FALSE; };
-    for (int i = 0; i < (isKilled ? 6 : 25) && isInTruck(); i++) tellRobbers("standing", robbers, rig), watchRobbers(robbers, rig);
+    for (int i = 0; i < (isKilled ? 6 : 25) && isInTruck(); i++) TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 1500), tellRobbers("standing", robbers, rig), watchRobbers(robbers, rig);
     say("the driver is still in the truck: %d", isInTruck());
     if (isKilled) ENTITY::SET_ENTITY_HEALTH(me(), 0, Entity{}, FALSE, FALSE);
     else if (isInTruck()) TASK::TASK_LEAVE_ANY_VEHICLE(me(), 0, 0);
@@ -1016,7 +1055,7 @@ void scriptMain() {
         _UNNAMED::VI_SET_IDLE_CAMERA_DISABLED(TRUE);  // it would look away from what the film is to show
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" || test == "killed" ? risk(test == "killed") : test == "haul" ? haul() : test == "night" ? night() : test == "arrest" ? arrest() : test == "patrols" ? patrols() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "getin" ? risk(false, true) : test == "risk" || test == "killed" ? risk(test == "killed") : test == "haul" ? haul() : test == "night" ? night() : test == "arrest" ? arrest() : test == "patrols" ? patrols() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
