@@ -18,10 +18,10 @@ public:
 
     bool policeSee() const { return policeSee_; }
     int onFoot() const { return onFoot_; }
-    bool isLonely() const { return onFoot_ <= 1; }
+    bool isLonely() const { return onFoot_ <= 2; }
 
 private:
-    static constexpr float kSight = 60, kNeighbourhood = 120;
+    static constexpr float kSight = 60, kNeighbourhood = 80;
     static constexpr int kMost = 64;
 
     static bool findPolice(Ped player, const Vector3& at) {
@@ -35,9 +35,10 @@ private:
     }
 
     static int countOnFoot(Ped player, const Vector3& at) {
-        Entity people[kMost];
-        const int count = std::min(worldGetNear(VH_WORLD_PEDS, &at, kNeighbourhood, people, kMost), kMost);
-        return static_cast<int>(std::count_if(people, people + std::max(count, 0), [&](Entity one) { return one != player && !ENTITY::IS_ENTITY_DEAD(one) && PED::IS_PED_ON_FOOT(one); }));
+        constexpr int kCrowd = 256;  // birds and other animals are in it too, often more of them than people
+        Entity people[kCrowd];
+        const int count = std::min(worldGetNear(VH_WORLD_PEDS, &at, kNeighbourhood, people, kCrowd), kCrowd);
+        return static_cast<int>(std::count_if(people, people + std::max(count, 0), [&](Entity one) { return one != player && PED::IS_PED_HUMAN(one) && !ENTITY::IS_ENTITY_DEAD(one) && PED::IS_PED_ON_FOOT(one); }));
     }
 
     double last_ = -1;

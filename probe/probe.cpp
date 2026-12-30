@@ -769,27 +769,48 @@ void driveOn(const Rig& rig, saltgrass::Trail& trail, int milliseconds) {
     }
 }
 
+void tellCompany(const char* when, Onlookers& onlookers, double now) {
+    onlookers.look(me(), now);
+    say("%s, %02d:%02d: on foot nearby %d, lonely %d, police see %d", when, CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), onlookers.onFoot(), onlookers.isLonely(), onlookers.policeSee());
+}
+
+// A place on a road some way from the yard, where a truck can go straight on.
+bool roadAway(const saltgrass::Pad& pad, Vector3& road, float& heading) {
+    constexpr float kLeast = 150;
+    for (const float reach : {300.0f, 450.0f, 220.0f})
+        for (float turn = 0; turn < 6.28f; turn += 0.785f) {
+            const Vector3 around = {pad.bay.at.x + reach * std::cos(turn), pad.bay.at.y + reach * std::sin(turn), pad.height};
+            const Vector3 yard = {pad.bay.at.x, pad.bay.at.y, pad.height};
+            if (roadNear(around, road, heading) && apart(road, yard) > kLeast) return true;
+        }
+    return false;
+}
+
 // Robbers on an empty road at night, then the police.
 const char* risk() {
     Rig rig;
     const saltgrass::Pad& pad = saltgrass::kSites[2].pad;
-    const saltgrass::Point ahead = saltgrass::pads::along(pad.bay.at, pad.bay.heading, 14, 0);
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
-    if (!arrive({ahead.x + 8, ahead.y + 8, pad.height})) return "the yard did not load";
-    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
-    tellRoads("by day");
-    if (const char* problem = makeRigAt({ahead.x, ahead.y, pad.height}, pad.bay.heading / kDegrees, rig)) return problem;
+    if (!arrive({pad.bay.at.x, pad.bay.at.y, pad.height})) return "the yard did not load";
     CLOCK::SET_CLOCK_TIME(23, 30, 0, FALSE);
-    quietly(3000), tellRoads("by night");
+    Vector3 road{};
+    float heading = 0;
+    bool found = false;
+    for (int i = 0; i < 20 && !found; i++) quietly(1000), found = roadAway(pad, road, heading);
+    tellRoads("at the yard");
+    if (!found) return "no road away from the yard";
+    say("road at %.1f %.1f %.1f, heading %.2f", road.x, road.y, road.z, heading);
+    if (!arrive({road.x, road.y, road.z})) return "the road did not load";
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+    if (const char* problem = makeRigAt(road, heading, rig)) return problem;
     ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
     Onlookers onlookers;
-    onlookers.look(me(), 0);
-    say("%02d:%02d, on foot nearby: %d, lonely %d, police see %d", CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), onlookers.onFoot(), onlookers.isLonely(), onlookers.policeSee());
+    tellCompany("on the road", onlookers, 0);
 
     TASK::TASK_VEHICLE_DRIVE_WANDER(me(), rig.truck, 12.0f, 786603, FALSE);
     saltgrass::Trail trail;
     Robbers robbers;
-    for (int i = 0; i < 45 && !trail.back(110); i++) driveOn(rig, trail, 1000), i % 5 ? void() : rig.tell("on the way");
+    for (int i = 0; i < 60 && !trail.back(110); i++) driveOn(rig, trail, 1000), i % 5 ? void() : (rig.tell("on the way"), tellCompany("on the way", onlookers, i + 1));
     const bool came = robbers.come(trail, rig.truck, me());
     tellRoads("on the way"), say("robbers came: %d", came);
     for (int i = 0; came && i < 30; i++) tellRobbers("driving", robbers, rig), quietly(1000);
@@ -797,12 +818,11 @@ const char* risk() {
     for (int i = 0; came && i < 35; i++) tellRobbers("standing", robbers, rig), quietly(1000);
     robbers.leave();
     for (int i = 0; i < 8; i++) quietly(1000);
-    onlookers.look(me(), 1);
-    say("they were sent off, on foot nearby: %d", onlookers.onFoot());
+    tellCompany("they were sent off", onlookers, 100);
 
     PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me(), 2);
     for (int i = 0; i < 50; i++) {
-        onlookers.look(me(), 10 + i);
+        onlookers.look(me(), 200 + i);
         say("wanted for %d s: level %d, police see %d, in arrest %d", i, PLAYER::GET_PLAYER_WANTED_LEVEL(me()), onlookers.policeSee(), PLAYER::VI_IS_PLAYER_IN_ANY_ARREST_STATE());
         WAIT(1000);
     }
