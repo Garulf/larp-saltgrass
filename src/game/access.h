@@ -1,12 +1,13 @@
 // The yards know that the driver is coming: nobody calls it trespassing, guards stand down, and the gates open.
 #pragma once
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <iterator>
 #include <vector>
 
-#include "game/model.h"
+#include "game/gate_finder.h"
 #include "game/prompt.h"
-#include "gates.h"
-#include "name64.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 
@@ -24,8 +25,8 @@ public:
 
 private:
     static constexpr double kStep = 1;
-    static constexpr float kGuards = 70, kGates = 45;
-    static constexpr int kMostPeople = 64, kMostThings = 4000;
+    static constexpr float kGuards = 70, kGates = 60;
+    static constexpr int kMostPeople = 64;
 
     struct Guard {
         Ped ped;
@@ -37,7 +38,7 @@ private:
             if (ENTITY::DOES_ENTITY_EXIST(guard.ped)) PED::VI_SET_GUARD_PED_STATE(guard.ped, guard.state, 0);
         for (const Any gate : gates_)
             if (CAM::VI_IS_DOOR_ID_VALID(gate)) _UNNAMED::VI_CLEAR_DOOR_SLOT_FLAGS(gate, FALSE), _UNNAMED::VI_CLOSE_DOOR(gate, FALSE, 2);
-        guards_.clear(), gates_.clear();
+        guards_.clear(), gates_.clear(), isOpen_ = {};
     }
 
     void standDown(const Vector3& at, Ped player) {
@@ -54,29 +55,20 @@ private:
 
     void openGates(const Vector3& at) {
         constexpr int kHeldOpen = 1 | 1 << 24;  // as the game's scripts hold a door
-        things_.resize(kMostThings);
-        const int count = std::min(worldGetNear(VH_WORLD_OBJECTS, &at, kGates, things_.data(), kMostThings), kMostThings);
-        for (int i = 0; i < count; i++) {
-            if (!isGate(model::of(things_[static_cast<size_t>(i)]))) continue;
-            const Any id = _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(things_[static_cast<size_t>(i)]);
-            if (!id || !CAM::VI_IS_DOOR_ID_VALID(id) || std::find(gates_.begin(), gates_.end(), id) != gates_.end()) continue;
+        for (size_t i = 0; i < std::size(saltgrass::kGates); i++) {
+            const saltgrass::GateSpot& spot = saltgrass::kGates[i];
+            if (isOpen_[i] || std::hypot(spot.x - at.x, spot.y - at.y) > kGates) continue;
+            const Entity gate = gate_finder::find(spot);
+            const Any id = gate.valid() ? _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(gate) : Any{};
+            if (!id || !CAM::VI_IS_DOOR_ID_VALID(id)) continue;
             CAM::VI_SET_DOOR_SLOT_FLAGS(id, FALSE, kHeldOpen, 0, 0);
             _UNNAMED::VI_SET_DOOR_OPEN_RATIO(id, 1.0f, FALSE, 2);
-            gates_.push_back(id);
+            gates_.push_back(id), isOpen_[i] = true;
         }
-    }
-
-    static bool isGate(uint64_t key) {
-        static const std::vector<uint64_t> kKeys = [] {
-            std::vector<uint64_t> keys;
-            for (const char* name : saltgrass::kGateNames) keys.push_back(names::name64(name));
-            return keys;
-        }();
-        return std::find(kKeys.begin(), kKeys.end(), key) != kKeys.end();
     }
 
     std::vector<Guard> guards_;
     std::vector<Any> gates_;
-    std::vector<Entity> things_;
+    std::array<bool, std::size(saltgrass::kGates)> isOpen_{};
     double next_ = 0;
 };
