@@ -111,7 +111,7 @@ def screen():
     head = [
         rect(0, 0, WIDTH, HEIGHT, WHITE),
         rect(0, 0, WIDTH, 170, GREEN),
-        text(MARGIN, 76, INNER, slot="title", size=60, bold=True, color=LIGHT_INK),
+        text(MARGIN, 76, INNER, slot="title", size=60, bold=True),
         text(MARGIN, 200, INNER, slot="hint", size=42, lines=2),
     ]
     facts = [part for i in range(FACTS) for part in fact(i)]
