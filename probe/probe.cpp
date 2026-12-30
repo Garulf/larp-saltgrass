@@ -586,6 +586,59 @@ void showLoad(Vehicle trailer, const GameLoad& load) {
     say("%s: loaded %d after %d ms, sets on the trailer %d, all there %d", load.what, isThere, waited * 100, setsOn(trailer), _UNNAMED::VI_ARE_VEHICLE_PROP_SETS_LOADED(trailer));
 }
 
+bool putSet(Vehicle trailer, Hash set) {
+    PROPSET::_REQUEST_PROP_SET_2(set);
+    for (int i = 0; i < 50 && !PROPSET::_HAS_PROP_SET_LOADED_2(set); i++) quietly(100);
+    PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer, set);
+    lookFromCab(0, 1500);
+    return PROPSET::_HAS_PROP_SET_LOADED_2(set) != FALSE;
+}
+
+std::vector<Entity> liveSets(Vehicle trailer) {
+    std::vector<Entity> sets;
+    for (int i = 0; i < setsOn(trailer); i++)
+        if (const Entity set = PROPSET::_GET_VEHICLE_PROP_SET(trailer, i); set.valid()) sets.push_back(set);
+    return sets;
+}
+
+// Takes the pieces of a set away that lie outside FROM to TO, along the trailer. The SDK gives an item as a plain number, but it is an entity.
+void trim(const char* what, Vehicle trailer, Entity set, float from, float to) {
+    const int items = ITEMSET::CREATE_ITEMSET(TRUE);
+    const int told = PROPSET::_GET_ENTITIES_FROM_PROP_SET(set, items, 0, FALSE, FALSE), size = ITEMSET::GET_ITEMSET_SIZE(items);
+    int gone = 0;
+    std::string where;
+    for (int i = 0; i < size; i++) {
+        Entity piece = vh::invoke<Entity>(0xF05489EDD8A5D1D3ull, i, items);  // which comes first is not known for sure
+        if (!piece.valid()) piece = vh::invoke<Entity>(0xF05489EDD8A5D1D3ull, items, i);
+        if (!piece.valid() || !ENTITY::DOES_ENTITY_EXIST(piece)) continue;
+        const float y = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer, placeOf(piece)).y;
+        char one[16];
+        std::snprintf(one, sizeof(one), " %.1f", y);
+        where += one;
+        if (y >= from && y <= to) continue;
+        ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&piece)), gone++;
+    }
+    say("%s: told %d, pieces %d, taken away %d, along the trailer%s", what, told, size, gone, where.substr(0, 200).c_str());
+    ITEMSET::DESTROY_ITEMSET(items);
+}
+
+// Can a load be cut to half, and can two halves make a mixed one?
+void tryMixing(Vehicle trailer, float ground) {
+    constexpr Hash kTiles = 0x37124911, kCrates = 0xEDCD3328, kSpools = 0x62729C75;
+    clearSets(trailer);
+    putSet(trailer, kTiles);
+    std::vector<Entity> sets = liveSets(trailer);
+    say("tiles: %d sets", static_cast<int>(sets.size()));
+    if (!sets.empty()) trim("half the tiles", trailer, sets[0], 0, 9);
+    lookFromCab(0, 3000), tellDeck(trailer, ground);
+    clearSets(trailer);
+    putSet(trailer, kCrates), putSet(trailer, kSpools);
+    sets = liveSets(trailer);
+    say("crates and spools: %d sets", static_cast<int>(sets.size()));
+    if (sets.size() == 2) trim("crates in front", trailer, sets[0], 0, 9), trim("spools behind", trailer, sets[1], -9, 0);
+    lookFromCab(0, 4000), tellDeck(trailer, ground);
+}
+
 // The player hangs beside the bay, looking at its middle: AHEAD of it, to its SIDE and ABOVE the ground.
 void watchFrom(const saltgrass::Pad& pad, float ahead, float side, float above) {
     const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, ahead, side);
@@ -613,6 +666,7 @@ const char* goods() {
         if (kept.valid()) { remove(one); continue; }
         kept = one;
         for (const GameLoad& load : beams > kDeck ? std::vector<GameLoad>(std::begin(kDeckLoads), std::end(kDeckLoads)) : std::vector<GameLoad>(std::begin(kFrameLoads), std::end(kFrameLoads))) showLoad(one, load);
+        if (beams > kDeck) tryMixing(one, pad.height);
         ENTITY::SET_ENTITY_COORDS(one, kFar, FALSE, FALSE, FALSE, TRUE, 0);
         remove(one);
     }
