@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,8 @@
 #include "game/model.h"
 #include "candidates.h"
 #include "places.h"
+#include "gates.h"
+#include "name64.h"
 #include "rules/pad.h"
 #include "yards.h"
 
@@ -435,24 +438,6 @@ void tellPeople(const char* yard, int second) {
         _UNNAMED::VI_IS_PED_WANTED_BY_LAW_TYPE(me(), 0, FALSE));
 }
 
-int openGates(const char* yard, bool open) {
-    static Entity things[4000];
-    Vector3 at = placeOf(me());
-    const int count = std::min(worldGetNear(VH_WORLD_OBJECTS, &at, 70, things, 4000), 4000);
-    int doors = 0;
-    for (int i = 0; i < count; i++) {
-        const Any id = _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(things[i]);
-        if (!id || !CAM::VI_IS_DOOR_ID_VALID(id)) continue;
-        doors++;
-        const Vector3 there = placeOf(things[i]);
-        if (open) CAM::VI_SET_DOOR_SLOT_FLAGS(id, FALSE, 1 | 16777216, 0, 0), _UNNAMED::VI_SET_DOOR_OPEN_RATIO(id, 1.0f, FALSE, 2);
-        else say("%s: door %016llX at %.1f %.1f, %.0f m, locked %d, open %.2f", yard, static_cast<unsigned long long>(model::of(things[i])), there.x, there.y, apart(there, at),
-                 _UNNAMED::VI_IS_DOOR_LOCKED(id), _UNNAMED::VI_GET_DOOR_OPEN_RATIO(id));
-    }
-    say("%s: objects %d, doors %d", yard, count, doors);
-    return doors;
-}
-
 // The game's own driver takes the rig to GOAL. Ends when the trailer is CLOSE to it, or when the time is up.
 void driveFor(const Rig& rig, const Vector3& goal, float speed, int seconds, float close) {
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
@@ -531,9 +516,7 @@ const char* haul() {
     driveFor(rig, goal, kTown, 45, 45);
     if (!carryNear(rig, to->pad)) return "the rig did not stand on the road near the other yard";
     tellPeople(to->name, 0);
-    openGates(to->name, false);
     driveFor(rig, goal, kYard, 60, 30);
-    openGates(to->name, false);
     tellPeople(to->name, 60);
     say("%.0f m from the bay", apart(placeOf(rig.trailer), goal));
     if (!waitToHear("They see you at", 5)) return "the job did not see the rig arrive";
@@ -603,6 +586,13 @@ void showLoad(Vehicle trailer, const GameLoad& load) {
     say("%s: loaded %d after %d ms, sets on the trailer %d, all there %d", load.what, isThere, waited * 100, setsOn(trailer), _UNNAMED::VI_ARE_VEHICLE_PROP_SETS_LOADED(trailer));
 }
 
+// The player hangs beside the bay, looking at its middle: AHEAD of it, to its SIDE and ABOVE the ground.
+void watchFrom(const saltgrass::Pad& pad, float ahead, float side, float above) {
+    const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, ahead, side);
+    ENTITY::SET_ENTITY_COORDS(me(), {at.x, at.y, pad.height + above}, FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::SET_ENTITY_HEADING(me(), std::atan2(at.x - pad.bay.at.x, pad.bay.at.y - at.y));
+}
+
 const char* goods() {
     constexpr Vector3 kFar = {0, 0, 0};
     const saltgrass::Pad& pad = saltgrass::kSites[0].pad;
@@ -610,20 +600,19 @@ const char* goods() {
     const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
     if (!arrive({at.x, at.y, pad.height})) return "the yard did not load";
-    const saltgrass::Point aside = saltgrass::pads::along(pad.bay.at, pad.bay.heading, 9, 9);
-    ENTITY::SET_ENTITY_COORDS(me(), {aside.x, aside.y, pad.height + 3}, FALSE, FALSE, FALSE, TRUE, 0);
-    ENTITY::SET_ENTITY_HEADING(me(), heading + 3.1415927f * 0.75f);
+    watchFrom(pad, 7, 8, 4);
     Vehicle frame, deck;
     for (int i = 0; i < 12 && !(frame.valid() && deck.valid()); i++) {
         Vehicle one;
         if (!spawnVehicle(kSemiTrailer, at, heading, &one)) return "no trailer came";
         lookFromCab(0, 1500);
+        constexpr int kDeck = 30;
         const int beams = tellDeck(one, pad.height);
         say("trailer %d: %d of 45 rays met a deck, sets of its own %d", i, beams, setsOn(one));
-        Vehicle& kept = beams > 38 ? deck : frame;
+        Vehicle& kept = beams > kDeck ? deck : frame;
         if (kept.valid()) { remove(one); continue; }
         kept = one;
-        for (const GameLoad& load : beams > 38 ? std::vector<GameLoad>(std::begin(kDeckLoads), std::end(kDeckLoads)) : std::vector<GameLoad>(std::begin(kFrameLoads), std::end(kFrameLoads))) showLoad(one, load);
+        for (const GameLoad& load : beams > kDeck ? std::vector<GameLoad>(std::begin(kDeckLoads), std::end(kDeckLoads)) : std::vector<GameLoad>(std::begin(kFrameLoads), std::end(kFrameLoads))) showLoad(one, load);
         ENTITY::SET_ENTITY_COORDS(one, kFar, FALSE, FALSE, FALSE, TRUE, 0);
         remove(one);
     }
@@ -632,16 +621,81 @@ const char* goods() {
 }
 
 // Who and what is at a yard: people on guard, whether the player is wanted there, and the gates that are shut.
+struct Found {
+    const char* how;
+    Entity thing;
+};
+
+Entity byKind(uint64_t key, Vector3 at) { return vh::invoke<Entity>(0xB6C9BC961EBC05DDull, at, 150.0f, key, FALSE, FALSE, FALSE); }
+
+Entity byPin(uint64_t key, Vector3 at) {
+    const int pin = vh::invoke<int>(0x75B661AD90CF97DAull, key, at, 0);
+    for (int i = 0; i < 10; i++) {
+        const Entity one = ENTITY::_GET_PINNED_MAP_ENTITY(pin);
+        if (one.valid()) return one;
+        quietly(50);
+    }
+    return {};
+}
+
+void tellThing(const char* yard, const char* name, const Found& found, Vector3 bay) {
+    if (!found.thing.valid()) return;
+    const Vector3 at = placeOf(found.thing);
+    const Any id = _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(found.thing);
+    const bool isDoor = id && CAM::VI_IS_DOOR_ID_VALID(id);
+    say("%s: %s %s, model %016llX, %.1f %.1f %.1f, %.0f m, door %d, locked %d, open %.2f", yard, found.how, name, static_cast<unsigned long long>(model::of(found.thing)), at.x, at.y, at.z,
+        apart(at, bay), isDoor, isDoor && _UNNAMED::VI_IS_DOOR_LOCKED(id), isDoor ? _UNNAMED::VI_GET_DOOR_OPEN_RATIO(id) : -1.0f);
+    if (!isDoor) return;
+    CAM::VI_SET_DOOR_SLOT_FLAGS(id, FALSE, 1 | 1 << 24, 0, 0), _UNNAMED::VI_SET_DOOR_OPEN_RATIO(id, 1.0f, FALSE, 2);
+    quietly(2500);
+    say("%s: %s asked to open: locked %d, open %.2f, wants %.2f", yard, name, _UNNAMED::VI_IS_DOOR_LOCKED(id), _UNNAMED::VI_GET_DOOR_OPEN_RATIO(id), _UNNAMED::VI_GET_DOOR_TARGET_OPEN_RATIO(id));
+}
+
+// Map things have no script handle until somebody asks for them. Three ways to ask, and what each gives.
+void findGates(const char* yard, Vector3 bay) {
+    for (const char* name : saltgrass::kGateNames) {
+        const uint64_t key = names::name64(name);
+        tellThing(yard, name, {"by kind", byKind(key, bay)}, bay);
+        tellThing(yard, name, {"by pin", byPin(key, bay)}, bay);
+    }
+    constexpr int kRays = 90;
+    std::vector<uint64_t> seen;
+    for (int i = 0; i < kRays; i++) {
+        const float turn = 6.2831853f * static_cast<float>(i) / kRays;
+        const Vector3 from = {bay.x, bay.y, bay.z + 1.2f}, to = {bay.x + std::cos(turn) * 100, bay.y + std::sin(turn) * 100, bay.z + 1.2f};
+        VhRayHit hit = {};
+        if (raycast(&from, &to, VH_RAY_ALL, me(), 0, &hit) <= 0 || !hit.entity.valid()) continue;
+        const uint64_t key = model::of(hit.entity);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(key);
+        tellThing(yard, "met by a ray", {"by ray", hit.entity}, bay);
+    }
+}
+
+void tellStates(const char* yard) {
+    Entity peds[64];
+    const Vector3 at = placeOf(me());
+    const int count = std::min(worldGetNear(VH_WORLD_PEDS, &at, 70, peds, 64), 64);
+    std::map<int, std::string> kinds;
+    for (int i = 0; i < count; i++) {
+        if (peds[i] == me()) continue;
+        char one[48];
+        std::snprintf(one, sizeof(one), " %08X/%d", static_cast<unsigned>(model::of(peds[i]) >> 32), ENTITY::VI_GET_ENTITY_FACTION(peds[i]));
+        kinds[PED::VI_GET_GUARD_PED_STATE(peds[i])] += one;
+    }
+    for (const auto& [state, who] : kinds) say("%s: state %d:%s", yard, state, who.substr(0, 170).c_str());
+}
+
 const char* access() {
-    constexpr int kSeconds = 24, kStep = 4;
     for (const saltgrass::Site& site : saltgrass::kSites) {
+        const Vector3 bay = {site.pad.bay.at.x, site.pad.bay.at.y, site.pad.height};
         ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
-        if (!arrive({site.pad.bay.at.x, site.pad.bay.at.y, site.pad.height})) { say("%s did not load", site.name); continue; }
-        ENTITY::SET_ENTITY_COORDS(me(), {site.pad.bay.at.x, site.pad.bay.at.y, site.pad.height + 0.5f}, FALSE, FALSE, FALSE, TRUE, 0);
+        const bool loaded = arrive({bay.x, bay.y, bay.z});
+        ENTITY::SET_ENTITY_COORDS(me(), {bay.x, bay.y, bay.z + 0.5f}, FALSE, FALSE, FALSE, TRUE, 0);
         ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
-        for (int second = 0; second <= kSeconds; second += kStep) tellPeople(site.name, second), quietly(kStep * 1000);
-        if (openGates(site.name, false) > 0) openGates(site.name, true), quietly(4000), openGates(site.name, false);
-        tellPeople(site.name, kSeconds + 8);
+        if (!loaded) { say("%s did not load", site.name); continue; }
+        quietly(5000);
+        tellPeople(site.name, 5), tellStates(site.name), findGates(site.name, bay);
     }
     return "every yard was visited";
 }

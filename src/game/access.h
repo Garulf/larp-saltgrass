@@ -1,11 +1,11 @@
 // The yards know that the driver is coming: nobody calls it trespassing, guards stand down, and the gates open.
 #pragma once
 #include <algorithm>
-#include <array>
 #include <vector>
 
 #include "game/model.h"
 #include "game/prompt.h"
+#include "gates.h"
 #include "name64.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
@@ -66,15 +66,12 @@ private:
         }
     }
 
-    // The gates and barriers a truck fits through, as the map has them around the yards.
     static bool isGate(uint64_t key) {
-        static const std::array kKeys = {
-            names::name64("prop_am_barrier_mechanical_03a"), names::name64("prop_am_barrier_mechanical_04a"), names::name64("prop_am_gate_compound_02b_l"),
-            names::name64("prop_am_gate_compound_02b_r"),    names::name64("prop_am_gate_security_06a"),      names::name64("prop_am_gate_yard_03b_l"),
-            names::name64("prop_am_gate_yard_03b_r"),        names::name64("prop_am_gate_fence_wire_02a"),    names::name64("prop_am_gate_fence_wire_03a_l"),
-            names::name64("prop_am_gate_fence_wire_03a_r"),  names::name64("prop_am_gate_fencechainlink_02a"), names::name64("prop_am_gate_fencechainlink_06a"),
-            names::name64("prop_am_gate_fencechainlink_06b"), names::name64("prop_am_gate_fencechainlink_10a"),
-        };
+        static const std::vector<uint64_t> kKeys = [] {
+            std::vector<uint64_t> keys;
+            for (const char* name : saltgrass::kGateNames) keys.push_back(names::name64(name));
+            return keys;
+        }();
         return std::find(kKeys.begin(), kKeys.end(), key) != kKeys.end();
     }
 
