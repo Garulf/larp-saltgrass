@@ -146,6 +146,9 @@ bool setDown(const char* what, uint64_t model, Vector3 at, float heading, Vehicl
     return stands(what, out);
 }
 
+// From further apart the game's hook throws the trailer sideways.
+constexpr float kHookedFrom = 7;
+
 const char* makeRigAt(const Vector3& road, float heading, Rig& rig) {
     // The player steps aside, out of the way of what is set down.
     Vector3 aside = road;
@@ -157,7 +160,7 @@ const char* makeRigAt(const Vector3& road, float heading, Rig& rig) {
         standing = setDown("the truck", kHauler, behind(road, heading, -6.0f * static_cast<float>(i)), heading, rig.truck);
     }
     if (!standing) return "the truck never stood on its wheels";
-    const Vector3 back = {0, -12.0f, 0};
+    const Vector3 back = {0, -kHookedFrom, 0};
     if (!setDown("the trailer", kSemiTrailer, ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, back), ENTITY::GET_ENTITY_HEADING(rig.truck), rig.trailer))
         return "the trailer did not stand on its wheels";
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
@@ -458,7 +461,7 @@ void tellPeople(const char* yard, int second) {
 
 // The way between the yards is long and the game's driver crashes on it, so the rig is set down before the other bay, with its back to it.
 bool carryNear(const Rig& rig, const saltgrass::Pad& pad) {
-    constexpr float kBefore = 13, kGap = 12;
+    constexpr float kBefore = 13;
     const auto spot = [&](float metres) {
         const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, metres, 0);
         return Vector3{at.x, at.y, pad.height + 1};
@@ -478,7 +481,7 @@ bool carryNear(const Rig& rig, const saltgrass::Pad& pad) {
     Entity cars[16];
     const int others = std::min(worldGetNear(VH_WORLD_VEHICLES, &lane, 14, cars, 16), 16);
     for (int i = 0; i < others; i++) say("in the way: %08X, %.1f m off", static_cast<unsigned>(model::of(cars[i]) >> 32), apart(placeOf(cars[i]), lane));
-    put(rig.trailer, lane), put(rig.truck, spot(kBefore + kGap));
+    put(rig.truck, spot(kBefore + kHookedFrom)), put(rig.trailer, lane);
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
     VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
