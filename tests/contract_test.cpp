@@ -77,7 +77,7 @@ TEST("a driver in a yard sees that yard's loads, one on the road sees the neares
 TEST("no haul is longer than the driver wants") {
     const std::vector<Yard> yards{{"A", {0, 0}}, {"B", {2000, 0}}, {"C", {9000, 0}}};
     Random random(1);
-    const auto board = offers(yards, {500, 0}, 0, random, 2500);
+    const auto board = offers(yards, {500, 0}, 0, random, 3000);
     CHECK(!board.empty());
-    for (const Contract& c : board) CHECK(c.metres <= 2500);
+    for (const Contract& c : board) CHECK(c.metres <= 3000);
 }

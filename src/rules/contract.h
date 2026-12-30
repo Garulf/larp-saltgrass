@@ -21,13 +21,14 @@ struct Yard {
 
 struct Contract {
     int cargo = 0, from = 0, to = 0;  // indices of kCargo and of the yards
-    float metres = 0;
+    float metres = 0;  // by road, more or less
     int payCents = 0;
     double seconds = 0;
     bool operator==(const Contract&) const = default;
 };
 
-inline constexpr float kShortestHaul = 1500;
+inline constexpr float kRoadsPerLine = 1.4f;  // roads are longer than the straight line
+inline constexpr float kShortestHaul = 2100;
 inline constexpr size_t kBoardSize = 6;
 inline constexpr size_t kNearYards = 3;  // hauls start at one of the yards closest to the driver,
 inline constexpr float kInYard = 60;     // or here, when the driver is in a yard
@@ -35,14 +36,14 @@ inline constexpr float kInYard = 60;     // or here, when the driver is in a yar
 inline const Cargo& cargoOf(const Contract& contract) { return kCargo[contract.cargo]; }
 
 inline int basePay(float metres, int fragility) {
-    constexpr float kCallOutCents = 15000, kCentsPerMetre = 9, kPerFragility = 0.2f;
+    constexpr float kCallOutCents = 15000, kCentsPerMetre = 6.5f, kPerFragility = 0.2f;
     return static_cast<int>(std::lround((kCallOutCents + metres * kCentsPerMetre) * (1 + kPerFragility * static_cast<float>(fragility))));
 }
 
-// Roads are longer than the straight line, and hooking up takes a while.
+// Hooking up takes a while.
 inline double allowedSeconds(float metres) {
-    constexpr double kRoadsPerLine = 1.4, kMetresPerSecond = 16, kHookUp = 180;
-    return kHookUp + metres * kRoadsPerLine / kMetresPerSecond;
+    constexpr double kMetresPerSecond = 11, kHookUp = 180;  // with the traffic lights of a city
+    return kHookUp + metres / kMetresPerSecond;
 }
 
 // The nearest pickup comes first. LONGEST is in metres.
@@ -57,7 +58,7 @@ inline std::vector<Contract> offers(const std::vector<Yard>& yards, Point driver
     std::vector<Contract> possible;
     for (const int from : nearest)
         for (int to = 0; to < static_cast<int>(yards.size()); to++) {
-            const float metres = distance(yard(from).at, yard(to).at);
+            const float metres = distance(yard(from).at, yard(to).at) * kRoadsPerLine;
             if (metres < kShortestHaul || metres > longest) continue;
             for (int cargo = 0; cargo < static_cast<int>(std::size(kCargo)); cargo++)
                 if (kCargo[cargo].rank <= rankOf(reputation))

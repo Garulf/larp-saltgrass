@@ -84,12 +84,12 @@ private:
 
     void travel(const World& world) {
         const double passed = world.seconds - last_.seconds;
-        if (!world.hooked || !last_.hooked || passed <= 0 || passed > kLongestStep) return;
+        if (passed == 0) return;
         const float step = distance(world.trailer, last_.trailer);
-        if (step > kFastest * static_cast<float>(passed)) return;
+        if (!world.hooked || !last_.hooked || passed < 0 || passed > kLongestStep || step > kFastest * static_cast<float>(passed)) return condition_.stopWatching();
         metres_ += step;
         litres_ += litresBurned(step, cargoOf(contract_).tonnes, world.speed);
-        condition_.brake((last_.speed - world.speed) / static_cast<float>(passed), passed);
+        condition_.ride(world.speed, passed);
     }
 
     void watchHook(const World& world) {

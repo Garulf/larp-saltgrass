@@ -94,8 +94,8 @@ TEST("a pause of the game is no braking") {
     d.hookUp(), d.driveTo(500);
     d.world.speed = 0, d.tick(30);
     CHECK(d.haul.condition() == 100);
-    d.world.speed = 20, d.tick();
-    d.world.speed = 0, d.tick();
+    d.world.speed = 20, d.tick(), d.tick();
+    d.world.speed = 0, d.tick(), d.tick(), d.tick(), d.tick();
     CHECK(d.haul.condition() < 100);
 }
 

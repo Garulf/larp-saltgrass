@@ -12,6 +12,7 @@
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 #include "game/model.h"
+#include "name64.h"
 #include "candidates.h"
 #include "places.h"
 #include "rules/pad.h"
@@ -454,7 +455,7 @@ const char* haul() {
     if (!to) return "the log names no yard to go to";
     const Vector3 goal = {to->pad.bay.at.x, to->pad.bay.at.y, to->pad.height};
     TASK::TASK_VEHICLE_DRIVE_TO_COORD(me(), rig.truck, goal, 22.0f, 0, static_cast<Hash>(ENTITY::GET_ENTITY_MODEL(rig.truck)), 786603, 10.0f, 30.0f);
-    for (int i = 0; i < 260 && apart(placeOf(rig.trailer), goal) > 45; i++) {
+    for (int i = 0; i < 560 && apart(placeOf(rig.trailer), goal) > 45; i++) {
         if (i % 5 == 0) rig.tell("driving");
         quietly(1000);
     }
@@ -471,6 +472,63 @@ const char* haul() {
     nameFonts();
     quietly(9000);
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
+}
+
+// The heights of a trailer's upper side above its origin, along its middle and its sides: 0 where a ray meets the ground.
+void tellDeck(Vehicle trailer, float ground) {
+    const float base = placeOf(trailer).z;
+    for (const float across : {0.0f, 0.5f, 1.0f}) {
+        std::string row;
+        for (float along = -7; along <= 7; along++) {
+            Vector3 top = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(trailer, {across, along, 0}), below = top;
+            top.z = ground + 8, below.z = ground - 1;
+            VhRayHit hit = {};
+            const bool isDeck = raycast(&top, &below, VH_RAY_ALL, me(), 0, &hit) > 0 && hit.pos.z > ground + 0.3f;
+            char cell[16];
+            std::snprintf(cell, sizeof(cell), " %.2f", isDeck ? hit.pos.z - base : 0.0f);
+            row += cell;
+        }
+        say("deck %.1f across, from -7 to 7:%s", across, row.c_str());
+    }
+}
+
+const char* goods() {
+    constexpr const char* kGoods[] = {
+        "prop_am_container_01a", "prop_am_container_01b", "prop_am_container_01c", "prop_am_container_01d", "prop_am_container_02a", "prop_am_container_02b",
+        "prop_am_container_03a", "prop_am_container_03b", "prop_am_container_navitrak_01a", "prop_am_roof_tiles_02a", "prop_am_wood_planks_01a", "prop_am_wood_planks_02a",
+        "prop_am_plywood_stack_01a", "prop_am_plywood_stack_02a", "prop_am_drywall_stack_01a", "prop_am_pipes_stack_08a", "prop_am_pipes_stack_05b", "prop_am_cement_bags_01a",
+        "prop_am_pallet_stack_01a", "prop_am_pallet_bag_01a", "prop_am_pallet_box_21a", "prop_am_pallet_box_20a", "prop_am_pallet_box_15a", "prop_am_pallet_box_01c"};
+    const saltgrass::Pad& pad = saltgrass::kSites[0].pad;
+    const float heading = pad.bay.heading / kDegrees;
+    const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    if (!arrive({at.x, at.y, pad.height})) return "the yard did not load";
+    const saltgrass::Point aside = saltgrass::pads::along(pad.bay.at, pad.bay.heading, 9, 9);
+    ENTITY::SET_ENTITY_COORDS(me(), {aside.x, aside.y, pad.height + 3}, FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::SET_ENTITY_HEADING(me(), heading + 3.1415927f * 0.75f);
+    Vehicle trailer;
+    for (int i = 0; i < 8; i++) {
+        remove(trailer);
+        if (!spawnVehicle(kSemiTrailer, at, heading, &trailer)) return "no trailer came";
+        lookFromCab(0, 1500);
+        say("trailer %d", i), tellDeck(trailer, pad.height);
+    }
+    for (const char* name : kGoods) {
+        const uint64_t key = names::name64(name);
+        Vector3 low = {}, high = {};
+        Object thing;
+        const Vector3 beside = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(trailer, {0, 0, 6});
+        const bool made = spawnObject(key, beside, &thing) != FALSE;
+        vh::invoke<void>(0x2FAB58182347222Aull, key, &low, &high);  // GET_MODEL_DIMENSIONS
+        say("%s: made %d, from %.2f %.2f %.2f to %.2f %.2f %.2f", name, made, low.x, low.y, low.z, high.x, high.y, high.z);
+        if (!made) continue;
+        ENTITY::ATTACH_ENTITY_TO_ENTITY(thing, trailer, 0, {0, 0, 1.0f - low.z}, {0, 0, 0}, FALSE, FALSE, FALSE, FALSE, 2);
+        lookFromCab(0, 2200);
+        say("%s: attached %d, %.2f above the trailer", name, ENTITY::IS_ENTITY_ATTACHED(thing), placeOf(thing).z - placeOf(trailer).z);
+        ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&thing));
+    }
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+    return "all goods were shown";
 }
 
 // work.sh does the rest, and says when it is done.
@@ -518,7 +576,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
