@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "game/model.h"
 #include "rules/load.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
@@ -13,29 +14,29 @@ class Freight {
 public:
     void order(Vehicle trailer, const saltgrass::Filling& filling) {
         release();
-        trailer_ = trailer, filling_ = filling, step_ = Step::Front;
+        trailer_ = trailer, filling_ = filling, step_ = Step::First;
     }
 
     // Call in each frame. A load can take seconds to come from the disk, and a moment more until all of its pieces are there.
     void tend(double now) {
         switch (step_) {
-            case Step::Front:
-                if (!put(filling_.front)) return;
-                putAt_ = now, step_ = filling_.behind || filling_.cut > kUncut ? Step::CutFront : Step::Done;
+            case Step::First:
+                if (!put(filling_.frontLast ? filling_.behind : filling_.front)) return;
+                putAt_ = now, step_ = filling_.behind || filling_.cut > kUncut ? Step::CutFirst : Step::Done;
                 return;
-            case Step::CutFront:
+            case Step::CutFirst:
                 if (!lies(now)) return;
-                cut(filling_.cut, true);
-                if (filling_.behind) hold();
-                step_ = filling_.behind ? Step::Behind : Step::Done;
+                cut(!filling_.frontLast);
+                if (filling_.behind) hold(!filling_.frontLast);
+                step_ = filling_.behind ? Step::Second : Step::Done;
                 return;
-            case Step::Behind:
-                if (!put(filling_.behind)) return;  // takes the place of the first set, but not of the pieces that are held
-                putAt_ = now, step_ = Step::CutBehind;
+            case Step::Second:
+                if (!put(filling_.frontLast ? filling_.front : filling_.behind)) return;  // takes the place of the first set, but not of the pieces that are held
+                putAt_ = now, step_ = Step::CutSecond;
                 return;
-            case Step::CutBehind:
+            case Step::CutSecond:
                 if (!lies(now)) return;
-                cut(filling_.cut, false);
+                cut(filling_.frontLast);
                 step_ = Step::Done;
                 return;
             case Step::Done: return;
@@ -63,8 +64,8 @@ public:
         held_.clear(), step_ = Step::Done;
     }
 
-protected:
-    enum class Step { Front, CutFront, Behind, CutBehind, Done };
+private:
+    enum class Step { First, CutFirst, Second, CutSecond, Done };
     static constexpr float kUncut = -50;
     struct Piece {
         Entity thing;
@@ -111,19 +112,22 @@ protected:
     }
 
     // Leaves only the pieces before the line, or only those behind it.
-    void cut(float line, bool keepsFront) {
+    void cut(bool keepsFront) {
         for (const Piece& piece : pieces()) {
-            if ((piece.at.y >= line) == keepsFront) continue;
+            if (isBefore(piece) == keepsFront) continue;
             Entity thing = piece.thing;
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(thing, TRUE, TRUE), ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&thing));
         }
     }
 
-    // Fastens what is left to the trailer itself, so that it stays when its set goes.
-    void hold() {
+    bool isBefore(const Piece& piece) const { return piece.at.y >= filling_.cut; }
+
+    // Fastens what is left to the trailer itself, so that it stays when its set goes. The straps go with the set, and so may what they are tied to.
+    void hold(bool front) {
+        constexpr uint64_t kStrapEnd = 0x9F5D9B9259072D06;
         const float ahead = ENTITY::GET_ENTITY_HEADING(trailer_);
         for (const Piece& piece : pieces()) {
-            if (piece.at.y < filling_.cut) continue;  // just taken away
+            if (isBefore(piece) != front || model::of(piece.thing) == kStrapEnd) continue;
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(piece.thing, TRUE, TRUE);
             const float turn = ENTITY::GET_ENTITY_HEADING(piece.thing) - ahead;
             ENTITY::DETACH_ENTITY(piece.thing, FALSE, FALSE);

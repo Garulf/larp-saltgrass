@@ -1,6 +1,7 @@
 #include "rules/load.h"
 
 #include <set>
+#include <string>
 
 #include "check.h"
 
@@ -32,4 +33,21 @@ TEST("every cargo has a load on the trailer that carries it, and none on another
 TEST("the same contract always brings the same container") {
     const Contract contract{0, 0, 1, 4000, 81235, 600};
     CHECK(loadOf(contract, Built::Frame) == loadOf(contract, Built::Frame));
+}
+
+TEST("in a mix, what rolls is put on last and keeps its straps") {
+    const auto cargo = [](const std::string& brief) {
+        for (int i = 0; i < static_cast<int>(std::size(kCargo)); i++)
+            if (kCargo[i].brief && kCargo[i].brief == brief) return i;
+        return -1;
+    };
+    const auto mix = [&](const char* front, const char* behind) {
+        Contract contract{cargo(front), 0, 1, 4000, 81234, 600};
+        contract.behind = cargo(behind);
+        return *loadOf(contract, Built::Deck);
+    };
+    CHECK(mix("reels", "tiles").frontLast);
+    CHECK(!mix("tiles", "reels").frontLast);
+    CHECK(!mix("tiles", "engines").frontLast);
+    CHECK(mix("reels", "tiles").front == kCargo[cargo("reels")].load);
 }

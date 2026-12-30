@@ -600,7 +600,7 @@ void tryAmounts(const Vector3& at, float heading, float ground) {
         const int began = MISC::GET_GAME_TIMER();
         int took = 0;
         while (!freight.isDone() && took < 25000) lookFromCab(0, 100), freight.tend(MISC::GET_GAME_TIMER() / 1000.0), took = MISC::GET_GAME_TIMER() - began;
-        lookFromCab(0, 3500);
+        lookFromCab(0, contract.behind >= 0 ? 9000 : 3500);
         say("%s, %d quarters: done %d after %d ms, pieces %s", freightOf(contract).c_str(), contract.quarters, freight.isDone(), took, freight.told().c_str());
         tellThings(trailer);
         freight.clear(), remove(trailer);
@@ -622,80 +622,11 @@ void watchFrom(const saltgrass::Pad& pad, float ahead, float side, float above) 
     ENTITY::SET_ENTITY_HEADING(me(), std::atan2(at.x - pad.bay.at.x, pad.bay.at.y - at.y));
 }
 
-// Which way of keeping the front half also keeps its straps: each step is told, for the film.
-class StrapTrial : public Freight {
-public:
-    enum class Keep { Everything, AllButAnchors, OnlyClaimed, Nothing };
-
-    void run(const char* name, Vehicle trailer, const saltgrass::Filling& filling, Keep keep) {
-        trailer_ = trailer, filling_ = filling;
-        lay(filling.front), cut(filling.cut, true);
-        tell(name, "front half alone");
-        if (keep == Keep::Everything) hold();
-        if (keep == Keep::AllButAnchors) holdCargo();
-        if (keep == Keep::OnlyClaimed) claim();
-        tell(name, "kept");
-        lay(filling.behind);
-        tell(name, "second set on");
-        cut(filling.cut, false);
-        tell(name, "second set cut");
-        clear();
-    }
-
-private:
-    static double now() { return MISC::GET_GAME_TIMER() / 1000.0; }
-    void lay(Hash set) {
-        for (int i = 0; i < 100 && !put(set); i++) lookFromCab(0, 100);
-        for (putAt_ = now(); !lies(now());) lookFromCab(0, 100);
-    }
-    void tell(const char* name, const char* step) const {
-        lookFromCab(0, 2500);
-        say("%s, %s: sets %d, pieces%s", name, step, static_cast<int>(POPULATION::VI_GET_NUM_VEHICLE_PROP_SETS(trailer_)), told().c_str());
-    }
-    void claim() {
-        for (const Piece& piece : pieces())
-            if (piece.at.y >= filling_.cut) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(piece.thing, TRUE, TRUE), held_.push_back(piece);
-    }
-    void holdCargo() {
-        constexpr uint64_t kAnchor = 0x9F5D9B9259072D06;
-        const float ahead = ENTITY::GET_ENTITY_HEADING(trailer_);
-        for (const Piece& piece : pieces()) {
-            if (piece.at.y < filling_.cut || model::of(piece.thing) == kAnchor) continue;
-            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(piece.thing, TRUE, TRUE);
-            ENTITY::DETACH_ENTITY(piece.thing, FALSE, FALSE);
-            ENTITY::ATTACH_ENTITY_TO_ENTITY(piece.thing, trailer_, 0, piece.at, {0, 0, ENTITY::GET_ENTITY_HEADING(piece.thing) - ahead}, FALSE, FALSE, TRUE, FALSE, 2);
-            held_.push_back(piece);
-        }
-    }
-};
-
-const char* straps() {
-    using namespace saltgrass;
-    using Keep = StrapTrial::Keep;
-    const Pad& pad = kSites[0].pad;
-    const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
-    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE), ENTITY::SET_ENTITY_VISIBLE(me(), FALSE);
-    if (!arrive({at.x, at.y, pad.height})) return "the yard did not load";
-    watchFrom(pad, 7, 8, 4);
-    int cargo = 0;
-    while (cargo + 1 < static_cast<int>(std::size(kCargo)) && !canShare({cargo, 0, 1, 4000, 50000, 600})) cargo++;
-    const Contract mix = mixesOf({cargo, 0, 1, 4000, 50000, 600}, kReputationPerRank * kHighestRank).back();
-    constexpr struct { const char* name; Keep keep; } kWays[] = {{"everything fastened", Keep::Everything}, {"all but the anchors", Keep::AllButAnchors}, {"only claimed", Keep::OnlyClaimed}, {"nothing", Keep::Nothing}};
-    for (const auto& [name, keep] : kWays) {
-        Vehicle trailer = freshDeck(at, pad.bay.heading / kDegrees, pad.height);
-        if (!trailer.valid()) return "no flatbed came";
-        StrapTrial().run(name, trailer, *loadOf(mix, Built::Deck), keep);
-        remove(trailer);
-    }
-    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE), ENTITY::SET_ENTITY_VISIBLE(me(), TRUE);
-    return "the straps were tried";
-}
-
 const char* goods() {
     const saltgrass::Pad& pad = saltgrass::kSites[0].pad;
     const float heading = pad.bay.heading / kDegrees;
     const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
-    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE), ENTITY::SET_ENTITY_VISIBLE(me(), FALSE);  // or they stand before the load
     if (!arrive({at.x, at.y, pad.height})) return "the yard did not load";
     watchFrom(pad, 7, 8, 4);
     tryAmounts(at, heading, pad.height);
@@ -921,7 +852,7 @@ void scriptMain() {
         _UNNAMED::VI_SET_IDLE_CAMERA_DISABLED(TRUE);  // it would look away from what the film is to show
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "straps" ? straps() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);

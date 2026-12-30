@@ -29,6 +29,7 @@ constexpr bool carries(Built built, Body body) { return (built == Built::Deck) =
 struct Filling {
     uint32_t front = 0, behind = 0;  // the second one only behind the middle
     float cut = -100;                // metres
+    bool frontLast = false;          // only what is put on last keeps its straps
     bool operator==(const Filling&) const = default;
 };
 
@@ -41,7 +42,7 @@ constexpr std::optional<Filling> loadOf(const Contract& contract, Built built) {
     const Cargo& cargo = kCargo[contract.cargo];
     if (built == Built::Box || !carries(built, cargo.body)) return std::nullopt;
     if (!cargo.load) return Filling{kContainers[static_cast<size_t>(contract.payCents) % std::size(kContainers)]};
-    if (contract.behind >= 0) return Filling{cargo.load, kCargo[contract.behind].load, 0};
+    if (contract.behind >= 0) return Filling{cargo.load, kCargo[contract.behind].load, 0, cargo.rolls && !kCargo[contract.behind].rolls};
     return Filling{cargo.load, 0, cutFor(contract.quarters)};
 }
 
