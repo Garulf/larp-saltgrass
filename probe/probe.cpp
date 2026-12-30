@@ -1,9 +1,10 @@
 // For tests only. Probe.txt beside it says which test: "tow" hooks a semi-trailer to a truck, drives and reverses it,
-// "survey" looks for loading bays at places where the map has freight, and "phone" says which tile of the phone has the
+// "survey" looks for loading bays at places where the map has freight, "haul" plays one haul, and "phone" says which tile of the phone has the
 // focus. All log what the game says.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "sdk/inc/natives.h"
 #include "places.h"
 #include "rules/pad.h"
+#include "yards.h"
 
 namespace {
 
@@ -238,6 +240,27 @@ saltgrass::Ground measureGround(const Place& place, int& unknown) {
     return ground;
 }
 
+// Fences and poles are too thin for the rays from above, so each step to the next cell is tried at the height of a bumper.
+int blockFences(saltgrass::Ground& ground) {
+    using saltgrass::Ground;
+    constexpr int kRaysPerFrame = 900;
+    constexpr float kBumper = 0.9f;
+    std::vector<std::pair<int, int>> thin;
+    int rays = 0;
+    const auto tryStep = [&](int column, int row, int nextColumn, int nextRow) {
+        const float here = ground.height(column, row), there = ground.height(nextColumn, nextRow);
+        if (!(std::fabs(here - there) < 0.5f)) return;
+        const saltgrass::Point a = ground.at(column, row), b = ground.at(nextColumn, nextRow);
+        const Vector3 from = {a.x, a.y, here + kBumper}, to = {b.x, b.y, there + kBumper};
+        if (raycast(&from, &to, VH_RAY_ALL, me(), 0, nullptr) > 0) thin.push_back({column, row}), thin.push_back({nextColumn, nextRow});
+        if (++rays % kRaysPerFrame == 0) quietly(1);
+    };
+    for (int row = 0; row < Ground::kSide; row++)
+        for (int column = 0; column < Ground::kSide; column++) tryStep(column, row, column + 1, row), tryStep(column, row, column, row + 1);
+    for (const auto& [column, row] : thin) ground.block(column, row);
+    return static_cast<int>(thin.size() / 2);
+}
+
 std::vector<saltgrass::RoadPoint> roadsAround(const Place& place) {
     std::vector<saltgrass::RoadPoint> roads;
     for (float dx = -70; dx <= 70; dx += 20)
@@ -256,23 +279,33 @@ std::vector<saltgrass::RoadPoint> roadsAround(const Place& place) {
 bool arrive(const Place& place) {
     const Vector3 at = {place.x, place.y, place.z + 3}, below = {place.x, place.y, place.z - 12};
     ENTITY::SET_ENTITY_COORDS(me(), at, FALSE, FALSE, FALSE, TRUE, 0);
-    for (int i = 0; i < 24; i++) {
+    bool ground = false, road = false;
+    for (int i = 0; i < 40 && !(ground && road); i++) {
         quietly(500);
-        if (ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(me()) && raycast(&at, &below, VH_RAY_ALL, me(), 0, nullptr) > 0) return quietly(1000), true;
+        Vector3 node;
+        float heading = 0;
+        ground = ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(me()) && raycast(&at, &below, VH_RAY_ALL, me(), 0, nullptr) > 0;
+        road = roadNear(at, node, heading) && apart(node, at) < 200;
+        if (ground && i >= 16) break;  // eight seconds are enough for a road, if there is one
     }
-    return false;
+    say("ground %d, road %d", ground, road);
+    if (ground) quietly(1000);
+    return ground;
 }
 
-// Puts a trailer into the bay, and the player before it so the film shows both.
+// Puts a trailer into the bay and looks at it from above and before it. The camera has to be told in each frame.
 void showBay(const saltgrass::Pad& pad) {
+    constexpr float kUp = 7, kBefore = 19, kDown = -0.35f;
     const float heading = pad.bay.heading / kDegrees;
-    const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height};
-    const saltgrass::Point front = saltgrass::pads::along(pad.bay.at, pad.bay.heading, 17, 5);
-    ENTITY::SET_ENTITY_COORDS(me(), {front.x, front.y, pad.height + 1}, FALSE, FALSE, FALSE, TRUE, 0);
+    const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
+    const saltgrass::Point front = saltgrass::pads::along(pad.bay.at, pad.bay.heading, kBefore, 0);
+    ENTITY::SET_ENTITY_COORDS(me(), {front.x, front.y, pad.height + kUp}, FALSE, FALSE, FALSE, TRUE, 0);
     ENTITY::SET_ENTITY_HEADING(me(), heading + 3.1415927f);
-    CAM::VI_SET_GAMEPLAY_CAM_RELATIVE_HEADING_AND_PITCH(0, -0.1f);
     Vehicle trailer;
-    if (setDown("the trailer", kSemiTrailer, at, heading, trailer)) say("it stands %.1f m from the bay", apart(placeOf(trailer), at));
+    const bool made = spawnVehicle(kSemiTrailer, at, heading, &trailer) != FALSE;
+    for (const auto until = GetTickCount64() + 1800; GetTickCount64() < until;) CAM::VI_SET_GAMEPLAY_CAM_RELATIVE_HEADING_AND_PITCH(0, kDown), quietly(1);
+    if (!made) return say("no trailer came");
+    say("look: upright %.2f, on all wheels %d, %.1f m from the bay", ENTITY::GET_ENTITY_UPRIGHT_VALUE(trailer), VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(trailer), apart(placeOf(trailer), at));
     remove(trailer);
 }
 
@@ -283,24 +316,109 @@ const char* survey() {
         say("place %d at %.0f %.0f %.1f", number++, place.x, place.y, place.z);
         if (!arrive(place)) { say("it did not load"); continue; }
         int unknown = 0;
-        const saltgrass::Ground ground = measureGround(place, unknown);
+        saltgrass::Ground ground = measureGround(place, unknown);
+        const int fences = blockFences(ground);
         const std::vector<saltgrass::RoadPoint> roads = roadsAround(place);
         const std::vector<saltgrass::Pad> pads = findPads(ground, {place.x, place.y}, roads, 12);
-        say("roads %d, heights unknown %d, bays %d", static_cast<int>(roads.size()), unknown, static_cast<int>(pads.size()));
-        const saltgrass::Pad* best = nullptr;
+        say("roads %d, heights unknown %d, fenced steps %d, bays %d", static_cast<int>(roads.size()), unknown, fences, static_cast<int>(pads.size()));
+        int shown = 0;
         for (const saltgrass::Pad& pad : pads) {
             const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height};
-            const bool onRoad = PATHFIND::IS_POINT_ON_ROAD(at, Entity{}) != FALSE;
-            say("bay %.1f %.1f %.2f heading %.0f wall %d road %d away %.0f", at.x, at.y, at.z, pad.bay.heading, pad.againstWall, onRoad, pad.fromMiddle);
-            if (!best && !onRoad) best = &pad;
+            if (shown == 3 || PATHFIND::IS_POINT_ON_ROAD(at, Entity{})) continue;
+            say("bay %d of place %d: %.1f %.1f %.2f heading %.0f wall %d away %.0f", shown++, number - 1, at.x, at.y, at.z, pad.bay.heading, pad.againstWall, pad.fromMiddle);
+            showBay(pad);
         }
-        if (!best) continue;
-        good++;
-        showBay(*best);
+        good += shown > 0;
     }
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
     say("bays at %d of %d places", good, static_cast<int>(std::size(kPlaces)));
     return "every place was looked at";
+}
+
+std::filesystem::path beside(const char* name) {
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(g_module, path, MAX_PATH);
+    return std::filesystem::path(path).replace_filename(name);
+}
+
+// The last line of the job's own log that has WORDS in it.
+std::string heard(const char* words) {
+    std::ifstream in(beside("Saltgrass.log"));
+    std::string line, last;
+    while (std::getline(in, line))
+        if (line.find(words) != std::string::npos) last = line;
+    return last;
+}
+
+bool waitToHear(const char* words, int seconds) {
+    for (int i = 0; i < seconds * 2; i++) {
+        if (!heard(words).empty()) return say("heard: %s", heard(words).c_str()), true;
+        quietly(500);
+    }
+    return say("not heard in %d s: %s", seconds, words), false;
+}
+
+Vehicle nearest(uint64_t hash, float radius) {
+    Entity all[64];
+    const Vector3 at = placeOf(me());
+    const int count = worldGetNear(VH_WORLD_VEHICLES, &at, radius, all, 64);
+    for (int i = 0; i < count; i++)
+        if (static_cast<uint32_t>(ENTITY::GET_ENTITY_MODEL(all[i])) == hash) return all[i];
+    return {};
+}
+
+// One haul as a player has it. haul.sh presses the keys when the lines that start with "step" ask for it.
+const char* haul() {
+    constexpr uint32_t kHaulerName = 0x5A82F9AE, kTrailerName = 0xCBB2BE0E;
+    const saltgrass::Site& home = saltgrass::kSites[0];
+    const saltgrass::Point beside = saltgrass::pads::along(home.pad.bay.at, home.pad.bay.heading, 14, 6);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    const bool loaded = arrive({beside.x, beside.y, home.pad.height});
+    ENTITY::SET_ENTITY_COORDS(me(), {beside.x, beside.y, home.pad.height + 0.5f}, FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+    if (!loaded) return "the yard did not load";
+    say("step ask");
+    if (!waitToHear("is waiting at", 40)) return "no load was taken";
+    quietly(6000);
+    Rig rig{nearest(kHaulerName, 60), nearest(kTrailerName, 60)};
+    if (!rig.truck.valid() || !rig.trailer.valid()) return say("truck %d, trailer %d", rig.truck.valid(), rig.trailer.valid()), "the company brought no truck or no trailer";
+    PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
+    VEHICLE::SET_VEHICLE_ENGINE_ON(rig.truck, TRUE, TRUE, FALSE);
+    quietly(2000);
+    rig.tell("in the cab");
+    say("step back up");
+    for (int i = 0; i < 80 && !rig.hooked(); i++) quietly(500), i % 4 ? void() : rig.tell("backing up");
+    if (!rig.hooked()) return "backing up did not hook the trailer";
+    rig.tell("hooked by the player");
+    quietly(2000);
+    const Vector3 before = placeOf(rig.truck);
+    say("step reverse");
+    rig.watch("the player reverses", 7);
+    say("reversed %.1f m with the trailer", apart(before, placeOf(rig.truck)));
+
+    const std::string job = heard("is waiting at");
+    const saltgrass::Site* to = nullptr;
+    for (const saltgrass::Site& site : saltgrass::kSites)
+        if (job.find(std::string("going to ") + site.name) != std::string::npos) to = &site;
+    if (!to) return "the log names no yard to go to";
+    const Vector3 goal = {to->pad.bay.at.x, to->pad.bay.at.y, to->pad.height};
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(me(), rig.truck, goal, 22.0f, 0, static_cast<Hash>(ENTITY::GET_ENTITY_MODEL(rig.truck)), 786603, 10.0f, 30.0f);
+    for (int i = 0; i < 260 && apart(placeOf(rig.trailer), goal) > 45; i++) {
+        if (i % 5 == 0) rig.tell("driving");
+        quietly(1000);
+    }
+    say("%.0f m from the bay", apart(placeOf(rig.trailer), goal));
+    if (!waitToHear("They see you at", 5)) return "the job did not see the rig arrive";
+    TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 3000);
+    quietly(4000);
+    // The game's driver can't back into a bay, so the trailer is put there.
+    _UNNAMED::DETACH_VEHICLE_FROM_TRAILER(rig.truck);
+    quietly(500);
+    ENTITY::SET_ENTITY_COORDS(rig.trailer, {goal.x, goal.y, goal.z + 0.3f}, FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::SET_ENTITY_HEADING(rig.trailer, to->pad.bay.heading / kDegrees);
+    const bool paid = waitToHear("signed for it", 15);
+    quietly(9000);
+    return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
 }
 
 const char* watchPhone() {
@@ -332,7 +450,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : "Probe.txt names no test";
+        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);

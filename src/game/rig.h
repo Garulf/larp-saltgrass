@@ -1,0 +1,122 @@
+// The truck the player drives and the trailer of the haul.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+#include "coupler.h"
+#include "rules/haul.h"
+#include "rules/pad.h"
+#include "sdk/inc/main.h"
+#include "sdk/inc/natives.h"
+
+class Rig {
+public:
+    static constexpr float kDegrees = 57.2957795f;
+
+    // Call once in each frame, before anything else is asked.
+    void look(Ped player) {
+        const Vehicle now = PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE) ? Vehicle(PED::GET_VEHICLE_PED_IS_USING(player, FALSE)) : Vehicle{};
+        drives_ = exists(now) && isTractor(now);
+        inVehicle_ = now.valid();
+        if (drives_) truck_ = now;
+        else if (!exists(truck_)) truck_ = {};  // left behind and tidied away by the game, which is no wreck
+    }
+
+    bool drives() const { return drives_; }
+    bool inVehicle() const { return inVehicle_; }
+    bool hasTrailer() const { return exists(trailer_); }
+    float speed() const { return exists(truck_) ? ENTITY::GET_ENTITY_SPEED(truck_) : 0; }
+
+    // The trailer waits in the bay of the yard, nose out. FALSE when the game made none.
+    bool bringTrailer(const saltgrass::Pad& pad, saltgrass::Body body) {
+        constexpr int kTries = 8;
+        const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
+        for (int i = 0; i < kTries; i++) {
+            Vehicle made;
+            if (!spawnVehicle(kSemiTrailer, at, pad.bay.heading / kDegrees, &made)) continue;
+            scriptWait(400);
+            const bool upright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
+            if (upright && (i == kTries - 1 || bodyOf(made, pad.height) == body)) return trailer_ = made, coupler_ = {}, true;
+            remove(made);
+        }
+        return false;
+    }
+
+    // The company's truck stands before the bay with its back to it. FALSE when the game made none.
+    bool lendTruck(const saltgrass::Pad& pad) {
+        constexpr float kAhead = 12;
+        const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, kAhead, 0);
+        Vehicle made;
+        if (!spawnVehicle(kHauler, {at.x, at.y, pad.height + 1}, pad.bay.heading / kDegrees, &made)) return false;
+        truck_ = made;
+        return true;
+    }
+
+    void couple(double now) {
+        if (!drives_ || !hasTrailer()) return;
+        const Vector3 a = place(truck_), b = place(trailer_);
+        const float bend = std::remainder(ENTITY::GET_ENTITY_HEADING(truck_) - ENTITY::GET_ENTITY_HEADING(trailer_), 6.2831853f) * kDegrees;
+        if (coupler_.shouldHook({now, isHooked(), std::hypot(a.x - b.x, a.y - b.y), bend, speed()})) VEHICLE::ATTACH_VEHICLE_TO_TRAILER(truck_, trailer_, 1.0f);
+    }
+
+    void read(saltgrass::World& world) const {
+        world.truckWorks = !exists(truck_) || !ENTITY::IS_ENTITY_DEAD(truck_);
+        world.trailerExists = !trailer_.valid() || (exists(trailer_) && !ENTITY::IS_ENTITY_DEAD(trailer_));
+        world.speed = speed();
+        world.hooked = isHooked();
+        if (!hasTrailer()) return;
+        const Vector3 at = place(trailer_);
+        world.trailer = {at.x, at.y};
+        world.trailerHeading = ENTITY::GET_ENTITY_HEADING(trailer_) * kDegrees;
+        world.trailerDamage = std::clamp(1 - VEHICLE::GET_VEHICLE_BODY_HEALTH(trailer_), 0.0f, 1.0f);
+    }
+
+    void burn(float litres) const {
+        float capacity = 0, level = 0;
+        if (!exists(truck_) || litres <= 0) return;
+        VEHICLE::VI_GET_VEHICLE_FUEL_CAPACITY_AND_LEVEL(truck_, reinterpret_cast<Any>(&capacity), reinterpret_cast<Any>(&level));
+        if (capacity > 0) _UNNAMED::VI_SET_VEHICLE_FUEL_FRACTION(truck_, std::clamp((level - litres) / capacity, 0.0f, 1.0f));
+    }
+
+    // The haul is over: the game may take both away once nobody is near.
+    void release() {
+        if (exists(trailer_)) letGo(trailer_);
+        if (exists(truck_) && !drives_) letGo(truck_);
+        trailer_ = {};
+    }
+
+private:
+    static constexpr uint64_t kHauler = 0xA2D98D0BFF75BABBull, kSemiTrailer = 0xFE29572E616C25ADull;
+
+    static bool isTractor(Vehicle one) {
+        constexpr uint32_t kTractors[] = {0x5A82F9AE, 0x21EEE87D, 0x0A90ED5C, 0x809AA4CB};  // joaat of hauler, packer, phantom3, phantom
+        const uint32_t model = static_cast<uint32_t>(ENTITY::GET_ENTITY_MODEL(one));
+        return std::find(std::begin(kTractors), std::end(kTractors), model) != std::end(kTractors);
+    }
+    static bool exists(Entity one) { return one.valid() && ENTITY::DOES_ENTITY_EXIST(one); }
+    static Vector3 place(Entity one) { return ENTITY::GET_ENTITY_COORDS(one, TRUE); }
+    static void letGo(Vehicle one) { ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one)); }
+    static void remove(Vehicle one) { ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one)); }
+
+    // The model comes with a random body. A box is as high as a truck, a flatbed's deck is at the height of its wheels.
+    static saltgrass::Body bodyOf(Vehicle trailer, float ground) {
+        constexpr float kHighestDeck = 2.2f;
+        Vector3 top = place(trailer), below = top;
+        top.z = ground + 8, below.z = ground;
+        VhRayHit hit = {};
+        const bool isBox = raycast(&top, &below, VH_RAY_ALL, Entity{}, 0, &hit) > 0 && hit.pos.z - ground > kHighestDeck;
+        return isBox ? saltgrass::Body::Container : saltgrass::Body::Flatbed;
+    }
+
+    bool isHooked() const {
+        if (!exists(truck_) || !exists(trailer_) || !VEHICLE::IS_VEHICLE_ATTACHED_TO_TRAILER(truck_)) return false;
+        Entity towed;
+        VEHICLE::GET_VEHICLE_TRAILER_VEHICLE(truck_, reinterpret_cast<Any>(&towed));
+        return !towed.valid() || towed == trailer_;
+    }
+
+    Vehicle truck_, trailer_;
+    bool drives_ = false, inVehicle_ = false;
+    saltgrass::Coupler coupler_;
+};

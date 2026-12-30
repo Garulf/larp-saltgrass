@@ -24,6 +24,8 @@ public:
         return {middle_.x + (static_cast<float>(column) - kHalf) * kStep, middle_.y + (static_cast<float>(row) - kHalf) * kStep};
     }
     void set(int column, int row, float height) { heights_[index(column, row)] = height; }
+    // For what is too thin to be seen from above, such as a fence.
+    void block(int column, int row) { set(column, row, std::numeric_limits<float>::quiet_NaN()); }
 
     // NaN beyond the grid.
     float height(int column, int row) const { return inside(column, row) ? heights_[index(column, row)] : std::numeric_limits<float>::quiet_NaN(); }

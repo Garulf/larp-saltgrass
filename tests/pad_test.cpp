@@ -59,3 +59,10 @@ TEST("the bay at a warehouse has the wall behind it and the way out before it") 
     CHECK(pads::along(bay.at, bay.heading, -10, 0).y > kMiddle.y + 27);
     CHECK(pads::along(bay.at, bay.heading, 25, 0).y < bay.at.y);
 }
+
+TEST("a fence that can't be seen from above keeps a truck out") {
+    Ground ground = paved([](float, float) { return 3.0f; });
+    const int fence = Ground::kSide / 2 + 14;  // 21 m east of the middle
+    for (int row = 0; row < Ground::kSide; row++) ground.block(fence, row);
+    for (const Pad& pad : findPads(ground, kMiddle, kRoad, 8)) CHECK(pad.bay.at.x > kMiddle.x + 21);
+}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# build/Probe.asi, with mingw-w64. The SDK's headers are compiled once.
+# build/Saltgrass.asi and build/Probe.asi, with mingw-w64. The SDK's headers are compiled once.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p build/ready
@@ -9,4 +9,6 @@ if [ ! -e build/ready/game.h.gch ] || [ sdk/inc/natives.h -nt build/ready/game.h
     printf '#include <windows.h>\n#include "sdk/inc/natives.h"\n' > build/ready/game.h
     $CXX -x c++-header -o build/ready/game.h.gch build/ready/game.h
 fi
-$CXX -shared -static -s -include game.h -o build/Probe.asi probe/probe.cpp sdk/lib/ViceHook.lib
+$CXX -shared -static -s -include game.h -o build/Probe.asi probe/probe.cpp sdk/lib/ViceHook.lib & probe=$!
+$CXX -shared -static -s -include game.h -o build/Saltgrass.asi src/plugin.cpp sdk/lib/ViceHook.lib
+wait $probe
