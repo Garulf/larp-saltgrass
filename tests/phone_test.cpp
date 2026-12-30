@@ -84,3 +84,25 @@ TEST("a flatbed load asks how much and what goes behind, each on a page of its o
     phone.press(0, {}, {tiles}, 300), phone.opened();
     CHECK(see().title == board);
 }
+
+TEST("at the bay the crew can be asked to park, and the haul can still be dropped") {
+    Phone phone;
+    Haul haul;
+    World world;
+    haul.accept(kJob, {{0, 0}, 0}, world);
+    world.hooked = true, world.seconds = 1, haul.tick(world);
+    const PhoneView view = phone.view(haul, world, {}, kYards, {});
+    CHECK(haul.stage() == Stage::AtBay && fits(view) && view.rows.size() == 2 && view.rows[0].text == "Let the yard crew park it");
+    CHECK(phone.press(0, haul, {}, 0) == (Order{Order::Kind::LeaveItToTheCrew, {}}));
+    CHECK(!phone.press(1, haul, {}, 0) && phone.view(haul, world, {}, kYards, {}).title == "Drop this haul?");
+}
+
+TEST("a message stays until the page has been open and is left") {
+    Phone phone;
+    Haul haul;
+    haul.accept(kJob, {{4000, 0}, 270}, {});
+    phone.receive("A police car's watching you."), phone.opened();
+    CHECK(phone.view(haul, {}, {}, kYards, {}).hint == "A police car's watching you.");
+    phone.closed();
+    CHECK(phone.view(haul, {}, {}, kYards, {}).hint == "Hook up at Mangrove Dock.");
+}

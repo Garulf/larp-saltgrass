@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "desk.h"
+#include "order.h"
 #include "panel.h"
 #include "rules/record.h"
 
@@ -21,6 +21,9 @@ public:
     static constexpr size_t kRows = 4;
 
     void opened() { asksToDrop_ = false, counter_.reset(); }
+    // The last message is read once the page has been open and is left again.
+    void closed() { message_.clear(); }
+    void receive(const std::string& message) { message_ = message; }
     // Call it in each frame: loads are taken and dropped in the cab too.
     void follow(const Haul& haul) {
         if (haul.running()) slipSeen_ = false, counter_.reset();
@@ -31,15 +34,18 @@ public:
         if (haul.running() && asksToDrop_) return {"Drop this haul?", "You get no pay for it, and your reputation stays as it is.", {}, {{"Keep hauling", {}, {}}, {"Drop it", {}, "No pay"}}};
         if (haul.running()) return hauling(haul, world, yards);
         if (haul.stage() == Stage::Paid && !slipSeen_) return paid(haul, yards);
-        if (counter_.step() != Counter::Step::Board) return loading(board, yards, record);
-        PhoneView view{"Saltgrass Freight", invitation(board), {}, boardPanel(board, yards, 0, Marks::Left).lines};
+        if (counter_.step() != Counter::Step::Board) return loading(yards, record);
+        PhoneView view{"Saltgrass Freight", message_.empty() ? invitation(board) : message_, {}, boardLines(board, yards)};
         view.rows.resize(std::min(board.size(), kRows));
         view.facts = {{"Reputation", std::to_string(record.reputation), {}}, {"Hauls", std::to_string(record.hauls), {}}, {"Hauled", miles(record.metres), {}}, {"Earned", dollars(record.earnedCents), {}}};
         return view;
     }
 
     std::optional<Order> press(int row, const Haul& haul, const std::vector<Contract>& board, int reputation) {
-        if (haul.running() && !asksToDrop_) return asksToDrop_ = true, std::nullopt;
+        if (haul.running() && !asksToDrop_) {
+            if (crewCanPark(haul) && row == 0) return Order{Order::Kind::LeaveItToTheCrew, {}};
+            return asksToDrop_ = true, std::nullopt;
+        }
         if (haul.running()) {
             asksToDrop_ = false;
             return row == 1 ? std::optional(Order{Order::Kind::Drop, {}}) : std::nullopt;
@@ -57,17 +63,20 @@ private:
         return std::string("Pick a load. ") + cargoOf(*shady).name + ": off the books, so mind the police.";
     }
 
-    PhoneView loading(const std::vector<Contract>& board, const std::vector<Yard>& yards, const Record& record) const {
-        const Panel panel = counterPanel(counter_, board, yards, record.reputation, 0, Marks::Left);
+    PhoneView loading(const std::vector<Yard>& yards, const Record& record) const {
+        const Panel panel = amountPanel(counter_, record.reputation);
         const Contract& job = counter_.picked();
         const bool isMix = counter_.step() == Counter::Step::Behind;
         return {panel.title, isMix ? "Half of each. Two customers pay better than one." : "How much do you take? Less weight burns less fuel.",
                 {{"From", nameOf(yards, job.from), {}}, {"To", nameOf(yards, job.to), {}}, {"Way", miles(job.metres), {}}}, panel.lines};
     }
 
-    static PhoneView hauling(const Haul& haul, const World& world, const std::vector<Yard>& yards) {
+    static bool crewCanPark(const Haul& haul) { return haul.stage() == Stage::AtBay && !haul.isHunted(); }
+
+    PhoneView hauling(const Haul& haul, const World& world, const std::vector<Yard>& yards) const {
         const Contract& job = haul.contract();
-        PhoneView view{freightOf(job), nextStep(haul, yards), {}, {{"Drop this haul", {}, "Asks once more"}}};
+        PhoneView view{freightOf(job), message_.empty() ? nextStep(haul, yards) : message_, {}, {{"Drop this haul", {}, "Asks once more"}}};
+        if (crewCanPark(haul)) view.rows.insert(view.rows.begin(), {"Let the yard crew park it", {}, "No money for parking"});
         view.facts = {{"From", nameOf(yards, job.from), {}}, {"To", nameOf(yards, job.to), {}}, {"Pay", dollars(job.payCents), {}},
                       {"Cargo", std::to_string(haul.condition()) + "%", {}}, {"Time", clock(haul.secondsLeft(world)), {}}};
         if (cargoOf(job).illegal) view.facts.push_back({"Police", suspicion(haul), {}});
@@ -82,6 +91,7 @@ private:
 
     bool asksToDrop_ = false, slipSeen_ = false;
     Counter counter_;
+    std::string message_;
 };
 
 }  // namespace saltgrass

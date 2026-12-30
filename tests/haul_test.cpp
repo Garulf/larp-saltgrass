@@ -182,13 +182,45 @@ TEST("police don't mind an honest load") {
     CHECK(!d.heard(Event::Rumbled) && d.haul.suspicion() == 0);
 }
 
-TEST("a robbed load pays less, and one that was defended pays more") {
-    int paid[3];
-    for (const Ambush how : {Ambush::None, Ambush::Robbed, Ambush::HeldOff}) {
+TEST("holding robbers off pays extra") {
+    int paid[2];
+    for (const bool isAttacked : {false, true}) {
         Drive d;
-        d.hookUp(), d.driveTo(2000), d.haul.ambushed(how), d.driveTo(3970), d.haul.skipParking(d.world);
-        paid[static_cast<int>(how)] = d.haul.slip().total();
+        d.hookUp(), d.driveTo(2000);
+        if (isAttacked) d.haul.ambush(), d.tick(), d.haul.ambushEnded();
+        d.driveTo(3970), d.haul.skipParking(d.world), d.tick();
+        CHECK(d.heard(Event::RobbersGone) == isAttacked);
+        paid[isAttacked] = d.haul.slip().total();
     }
-    CHECK(paid[static_cast<int>(Ambush::Robbed)] < paid[static_cast<int>(Ambush::None)]);
-    CHECK(paid[static_cast<int>(Ambush::HeldOff)] > paid[static_cast<int>(Ambush::None)]);
+    CHECK(paid[true] > paid[false]);
+}
+
+TEST("robbers who kill the driver have the load, any other death leaves an honest haul running") {
+    for (const bool isAttacked : {false, true}) {
+        Drive d;
+        d.hookUp(), d.driveTo(500);
+        if (isAttacked) d.haul.ambush();
+        d.world.died = true, d.tick();
+        CHECK((d.haul.stage() == Stage::Failed && d.heard(Event::Robbed)) == isAttacked);
+    }
+}
+
+TEST("a truck that no longer drives can be replaced") {
+    Drive d;
+    d.hookUp(), d.driveTo(500);
+    d.world.truckDrives = false, d.tick(), d.tick();
+    CHECK(std::count(d.events.begin(), d.events.end(), Event::TruckStopped) == 1 && d.haul.running());
+    d.world.truckDrives = true, d.world.hooked = false, d.tick();
+    d.world.hooked = true, d.tick();
+    CHECK(d.haul.stage() == Stage::Hooked);
+}
+
+TEST("the driver is warned once before the police are sure, and once when late") {
+    Drive d;
+    d.hookUp(kShady);
+    d.world.policeSee = true, d.driveTo(350);
+    CHECK(std::count(d.events.begin(), d.events.end(), Event::Noticed) == 1 && !d.heard(Event::Rumbled));
+    d.world.policeSee = false, d.world.speed = 0;
+    for (int i = 0; i < 7000; i++) d.tick();
+    CHECK(std::count(d.events.begin(), d.events.end(), Event::RunningLate) == 1);
 }

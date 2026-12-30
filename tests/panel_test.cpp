@@ -30,23 +30,20 @@ TEST("the clock shows a late haul as late") {
 }
 
 TEST("the board names cargo, both yards, way and pay of every contract") {
-    const Panel panel = boardPanel({kJob}, kYards, 0);
+    const Panel panel{"", boardLines({kJob}, kYards)};
     CHECK(says(panel, "Citrus crates") && says(panel, "Mangrove Dock") && says(panel, "Heron Road Depot"));
     CHECK(says(panel, "2.5 mi") && says(panel, "$812.34"));
 }
 
-TEST("an empty board says so") { CHECK(says(boardPanel({}, kYards, 0), "No loads")); }
-
-TEST("a haul shows its next step, its cargo and its time") {
+TEST("each stage has its next step") {
     Haul haul;
     World world;
     haul.accept(kJob, {{4000, 0}, 270}, world);
-    CHECK(says(haulPanel(haul, world, kYards), "Hook up at Mangrove Dock"));
+    CHECK(nextStep(haul, kYards) == "Hook up at Mangrove Dock.");
     world.hooked = true, world.seconds = 60, haul.tick(world);
-    const Panel panel = haulPanel(haul, world, kYards);
-    CHECK(says(panel, "Heron Road Depot") && says(panel, "100%") && says(panel, "9:00"));
+    CHECK(nextStep(haul, kYards) == "Drive to Heron Road Depot." && clock(haul.secondsLeft(world)) == "9:00");
     world.hooked = false, haul.tick(world);
-    CHECK(says(haulPanel(haul, world, kYards), "trailer came off"));
+    CHECK(nextStep(haul, kYards).find("trailer came off") != std::string::npos);
 }
 
 TEST("a record comes back as it was saved") {
@@ -85,14 +82,18 @@ TEST("the pay slip lists what was taken off and what was added, and leaves out t
 }
 
 TEST("the dispatcher names the load, where it waits and where it goes") {
-    CHECK(assignment(kJob, kYards) == "Dispatch: A load of citrus crates is waiting at Mangrove Dock, going to Heron Road Depot.");
+    CHECK(assignment(kJob, kYards) == "A load of citrus crates is waiting at Mangrove Dock, going to Heron Road Depot.");
 }
 
-TEST("the dispatcher has a line for everything that happens") {
+TEST("the dispatcher has a message for everything that happens, short enough for the phone") {
+    constexpr size_t kTwoLines = 72;
     Haul haul;
     haul.accept(kJob, {{4000, 0}, 270}, {});
-    for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp, Event::Rumbled, Event::PoliceLost, Event::Seized, Event::Ambushed, Event::RobbersGone, Event::Robbed})
-        CHECK(dispatch(e, haul, kYards).starts_with("Dispatch: "));
+    for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp, Event::TruckStopped, Event::RunningLate, Event::Noticed, Event::Rumbled,
+                          Event::PoliceLost, Event::Seized, Event::Ambushed, Event::RobbersGone, Event::Robbed}) {
+        const size_t size = dispatch(e, haul, kYards).size();
+        CHECK(size > 10 && size <= kTwoLines);
+    }
 }
 
 TEST("the dispatcher says how much of a load waits, and names both of a mix") {

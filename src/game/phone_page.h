@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "build/pages.h"
-#include "game/prompt.h"
+#include "game/joaat.h"
 #include "phone.h"
 #include "phone_ear.h"
 #include "phone_edit.h"

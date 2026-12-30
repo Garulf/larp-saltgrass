@@ -19,13 +19,13 @@ struct World {
     int gameMinutes = 0;
     Point trailer;
     float trailerHeading = 0, trailerDamage = 0, speed = 0;
-    bool hooked = false, trailerExists = true, truckWorks = true;
-    bool policeSee = false, arrested = false;  // an arrest, or the hospital
+    bool hooked = false, trailerExists = true, truckWorks = true, truckDrives = true;
+    bool policeSee = false, arrested = false, died = false;
     int wanted = 0;
 };
 
 enum class Stage { Board, ToYard, Hooked, Loose, AtBay, Paid, Failed };
-enum class Event { TrailerHooked, TrailerLoose, TrailerLost, TruckLost, ReachedBay, GettingTired, WornOut, Delivered, GaveUp, Rumbled, PoliceLost, Seized, Ambushed, RobbersGone, Robbed };
+enum class Event { TrailerHooked, TrailerLoose, TrailerLost, TruckLost, ReachedBay, GettingTired, WornOut, Delivered, GaveUp, TruckStopped, RunningLate, Noticed, Rumbled, PoliceLost, Seized, Ambushed, RobbersGone, Robbed };
 
 class Haul {
 public:
@@ -43,11 +43,8 @@ public:
     void skipParking(const World& world) { if (stage_ == Stage::AtBay && !isHunted()) deliver(world, std::nullopt); }
 
     // Robbers have come, and later how it ended.
-    void ambush() { events_.push_back(Event::Ambushed); }
-    void ambushed(Ambush how) {
-        ambush_ = how;
-        if (how != Ambush::None) events_.push_back(how == Ambush::Robbed ? Event::Robbed : Event::RobbersGone);
-    }
+    void ambush() { ambush_ = Ambush::UnderAttack, events_.push_back(Event::Ambushed); }
+    void ambushEnded() { ambush_ = Ambush::HeldOff, events_.push_back(Event::RobbersGone); }
 
     void tick(const World& world) {
         if (running()) advance(world);
@@ -78,7 +75,8 @@ private:
     void advance(const World& world) {
         if (!world.truckWorks) return become(Stage::Failed, Event::TruckLost);
         if (!world.trailerExists) return become(Stage::Failed, Event::TrailerLost);
-        growTired(world);
+        if (world.died && ambush_ == Ambush::UnderAttack) return become(Stage::Failed, Event::Robbed);
+        growTired(world), watchTruckAndClock(world);
         if (stage_ == Stage::ToYard && !world.hooked) return;
         if (stage_ == Stage::ToYard) become(Stage::Hooked, Event::TrailerHooked);
         else travel(world);
@@ -90,11 +88,19 @@ private:
     }
 
     void dodgePolice(const World& world) {
-        if (world.arrested) return become(Stage::Failed, Event::Seized);
+        if (world.arrested || world.died) return become(Stage::Failed, Event::Seized);
         const bool wasBlown = heat_.isBlown();
         if (last_.wanted > 0 && world.wanted == 0) heat_ = {}, events_.push_back(Event::PoliceLost);
         else heat_.watch(std::clamp(world.seconds - last_.seconds, 0.0, kLongestStep), {world.policeSee, world.speed, world.trailerDamage});
         if (heat_.isBlown() && !wasBlown && world.wanted == 0) events_.push_back(Event::Rumbled);
+        constexpr int kWorthAWarning = 40;
+        if (heat_.percent() == 0) isWarned_ = false;
+        else if (heat_.percent() >= kWorthAWarning && !std::exchange(isWarned_, true) && !heat_.isBlown()) events_.push_back(Event::Noticed);
+    }
+
+    void watchTruckAndClock(const World& world) {
+        if (last_.truckDrives && !world.truckDrives) events_.push_back(Event::TruckStopped);
+        if (secondsLeft(world) < 0 && !std::exchange(isLate_, true)) events_.push_back(Event::RunningLate);
     }
 
     void growTired(const World& world) {
@@ -152,6 +158,7 @@ private:
     Rest rest_;
     Heat heat_;
     Ambush ambush_ = Ambush::None;
+    bool isWarned_ = false, isLate_ = false;
     PaySlip slip_;
     float metres_ = 0, litres_ = 0;
     std::vector<Event> events_;

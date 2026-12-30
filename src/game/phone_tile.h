@@ -27,7 +27,7 @@ public:
         isTold_ = true;
         if (!problem_) return "The app is on the phone.";
         phoneAppRemove(PhonePage::kAppId);
-        return std::string("No app on the phone: ") + problem_ + ". Loads are still to be had in the cab and at the yards.";
+        return std::string("No app on the phone: ") + problem_ + ". The job is on the phone only, so there are no loads.";
     }
 
 private:

@@ -86,6 +86,7 @@ public:
 
     void read(saltgrass::World& world) const {
         world.truckWorks = !exists(truck_) || !ENTITY::IS_ENTITY_DEAD(truck_);
+        world.truckDrives = !exists(truck_) || VEHICLE::IS_VEHICLE_DRIVEABLE(truck_, FALSE, FALSE);
         world.trailerExists = !trailer_.valid() || (exists(trailer_) && !ENTITY::IS_ENTITY_DEAD(trailer_));
         world.speed = speed();
         world.hooked = isHooked();

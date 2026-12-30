@@ -1,4 +1,4 @@
-// Two armed people in a car who are after the load.
+// Two armed people in a car who want the driver dead or the truck stopped.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@ public:
     bool areHere() const { return exists(car_); }
 
     // They come from behind, over the way the truck itself took. FALSE when that is too short yet, or the game made no car.
-    bool come(const saltgrass::Trail& trail, Vehicle truck, Ped player) {
+    bool come(const saltgrass::Trail& trail, Vehicle truck) {
         constexpr float kBehind = 110, kDegrees = 57.2957795f;
         const std::optional<saltgrass::Trail::Step> start = trail.back(kBehind);
         if (!start) return false;
@@ -26,20 +26,37 @@ public:
         if (people_.empty()) return leave(), false;
         VEHICLE::SET_VEHICLE_ENGINE_ON(car_, TRUE, TRUE, FALSE);
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(car_, ENTITY::GET_ENTITY_SPEED(truck) + 3, FALSE);
-        for (const Ped one : people_) TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
+        nextOrders_ = 0;
         return true;
     }
 
-    saltgrass::HoldUp::Scene look(Vehicle truck, Vehicle trailer) const {
-        constexpr float kNowhere = 1e6f;
-        saltgrass::HoldUp::Scene scene{0, kNowhere, kNowhere, ENTITY::GET_ENTITY_SPEED(truck)};
-        const Vector3 cab = ENTITY::GET_ENTITY_COORDS(truck, TRUE), load = ENTITY::GET_ENTITY_COORDS(trailer, TRUE);
-        for (const Ped one : people_) {
+    // The one at the wheel goes for the driver, the other shoots the truck to pieces while it rolls. On foot both go for the driver.
+    void attack(Vehicle truck, Ped player, double now) {
+        constexpr double kStep = 4;
+        constexpr float kRolls = 4, kRange = 120;
+        constexpr int kHundredPercent = 100;
+        constexpr Hash kFullAuto = static_cast<Hash>(0xC6EE6B4C);
+        if (now < nextOrders_ && nextOrders_ - now <= kStep) return;
+        nextOrders_ = now + kStep;
+        const bool truckRolls = exists(truck) && PED::IS_PED_IN_VEHICLE(player, truck, FALSE, FALSE, FALSE) && ENTITY::GET_ENTITY_SPEED(truck) > kRolls;
+        for (size_t i = 0; i < people_.size(); i++) {
+            const Ped one = people_[i];
             if (!exists(one) || ENTITY::IS_ENTITY_DEAD(one)) continue;
-            const Vector3 at = ENTITY::GET_ENTITY_COORDS(one, TRUE);
-            scene.robbers++;
-            scene.toTruck = std::min(scene.toTruck, apart(at, cab)), scene.toTrailer = std::min(scene.toTrailer, apart(at, load));
+            const bool shootsTruck = i > 0 && truckRolls && PED::IS_PED_IN_VEHICLE(one, car_, FALSE, FALSE, FALSE);
+            if (shootsTruck) TASK::TASK_DRIVE_BY(one, Entity{}, truck, {0, -2, 0.5f}, kRange, kHundredPercent, FALSE, kFullAuto);  // at its rear wheels
+            else if (!PED::IS_PED_IN_COMBAT(one, player)) TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
         }
+    }
+
+    struct Scene {
+        int robbers = 0;  // still able to fight
+        float away = 1e6f;  // of the nearest of them, from the driver
+    };
+    Scene look(Ped player) const {
+        Scene scene;
+        const Vector3 here = ENTITY::GET_ENTITY_COORDS(player, TRUE);
+        for (const Ped one : people_)
+            if (exists(one) && !ENTITY::IS_ENTITY_DEAD(one)) scene.robbers++, scene.away = std::min(scene.away, apart(ENTITY::GET_ENTITY_COORDS(one, TRUE), here));
         return scene;
     }
 
@@ -67,12 +84,13 @@ private:
         if (!spawnPed(names::name64("a_m_x_aa_criminalrural_casual_mixed_mid_00"), road, 0, &one)) return;
         PED::SET_PED_INTO_VEHICLE(one, car_, seat);
         giveWeapon(one, kPistol);
-        PED::SET_PED_ACCURACY(one, 20);
+        PED::SET_PED_ACCURACY(one, 25);
         for (const int can : {kUsesCars, kShootsFromCars, kLeavesCars, kAlwaysFights}) PED::SET_PED_COMBAT_ATTRIBUTES(one, can, TRUE);
         PED::SET_PED_KEEP_TASK(one, TRUE);
         people_.push_back(one);
     }
 
     Vehicle car_;
+    double nextOrders_ = 0;
     std::vector<Ped> people_;
 };

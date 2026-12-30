@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "game/gate_finder.h"
-#include "game/prompt.h"
+#include "game/joaat.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 

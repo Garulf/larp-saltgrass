@@ -741,17 +741,11 @@ const char* watchPhone() {
 }
 
 void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
-    const auto scene = robbers.look(rig.truck, rig.trailer);
-    Vector3 at = placeOf(me());
-    Entity peds[64];
-    int fighting = 0, onFoot = 0;
-    const int count = std::min(worldGetNear(VH_WORLD_PEDS, &at, 150, peds, 64), 64);
-    for (int i = 0; i < count; i++) {
-        if (peds[i] == me() || !PED::IS_PED_IN_COMBAT(peds[i], me())) continue;
-        fighting++, onFoot += PED::IS_PED_ON_FOOT(peds[i]) != FALSE;
-    }
-    say("%s: robbers %d, %.0f m from the truck, %.0f m from the trailer, truck %.1f m/s, fighting %d, of them on foot %d, truck body %.2f", when, scene.robbers, scene.toTruck,
-        scene.toTrailer, scene.speed, fighting, onFoot, VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck));
+    const auto scene = robbers.look(me());
+    int burst = 0;
+    for (int wheel = 0; wheel < 10; wheel++) burst += VEHICLE::IS_VEHICLE_TYRE_BURST(rig.truck, wheel, FALSE) != FALSE;
+    say("%s: robbers %d, %.0f m off, truck %.1f m/s, body %.2f, engine %.2f, tyres burst %d, drives %d, driver's health %d", when, scene.robbers, scene.away, ENTITY::GET_ENTITY_SPEED(rig.truck),
+        VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burst, VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
 }
 
 void tellRoads(const char* when) {
@@ -816,11 +810,11 @@ const char* risk() {
     saltgrass::Trail trail;
     Robbers robbers;
     for (int i = 0; i < 60 && !trail.back(110); i++) driveOn(rig, trail, 1000), i % 5 ? void() : (rig.tell("on the way"), tellCompany("on the way", onlookers, i + 1));
-    const bool came = robbers.come(trail, rig.truck, me());
+    const bool came = robbers.come(trail, rig.truck);
     tellRoads("on the way"), say("robbers came: %d", came);
-    for (int i = 0; came && i < 30; i++) tellRobbers("driving", robbers, rig), quietly(1000);
+    for (int i = 0; came && i < 40; i++) robbers.attack(rig.truck, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("driving", robbers, rig), quietly(1000);
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
-    for (int i = 0; came && i < 35; i++) tellRobbers("standing", robbers, rig), quietly(1000);
+    for (int i = 0; came && i < 35; i++) robbers.attack(rig.truck, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("standing", robbers, rig), quietly(1000);
     robbers.leave();
     for (int i = 0; i < 8; i++) quietly(1000);
     tellCompany("they were sent off", onlookers, 100);

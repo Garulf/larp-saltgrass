@@ -6,20 +6,18 @@
 #include <string>
 #include <vector>
 
-#include "desk.h"
 #include "dispatch.h"
 #include "game/access.h"
-#include "game/drawing.h"
+#include "game/cones.h"
 #include "game/image.h"
-#include "game/keys.h"
 #include "game/lane.h"
 #include "game/layout_hook.h"
 #include "game/onlookers.h"
 #include "game/phone_page.h"
 #include "game/phone_tile.h"
-#include "game/prompt.h"
 #include "game/record_file.h"
 #include "game/rig.h"
+#include "game/ringer.h"
 #include "game/robbers.h"
 #include "game/route.h"
 #include "panel.h"
@@ -50,24 +48,17 @@ public:
 
     void step() {
         if (!measure()) return;
-        const std::optional<Press> press = keys_.take(desk_.menu() != Desk::Menu::None);
-        if (press)
-            if (const std::optional<Order> order = desk_.press(*press, board_, record_.reputation)) obey(*order);
         haul_.tick(world_);
         rig_.burn(burnt());
         for (const Event event : haul_.takeEvents()) tell(event);
         if (haul_.running()) attend(), rig_.fill(now_);
         meetRobbers();
         beLetIn();
-        clearLane();
+        readyBay();
         servePhone();
-        offerPrompts();
-        draw();
     }
 
 private:
-    static constexpr double kNever = -1;
-
     // FALSE while there is no player to speak of: loading, or a black screen.
     bool measure() {
         const int timer = MISC::GET_GAME_TIMER();
@@ -86,14 +77,9 @@ private:
         if (haul_.running()) onlookers_.look(player, now_);
         world_.policeSee = onlookers_.policeSee();
         world_.wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(player);
-        world_.arrested = ENTITY::IS_ENTITY_DEAD(player) || PLAYER::VI_IS_PLAYER_IN_ANY_ARREST_STATE();
-        if (std::fabs(rig_.speed()) > 0.5f) stoodSince_ = now_;
+        world_.died = ENTITY::IS_ENTITY_DEAD(player) != FALSE;
+        world_.arrested = PLAYER::VI_IS_PLAYER_IN_ANY_ARREST_STATE() != FALSE;
         return true;
-    }
-
-    bool standsStill() const {
-        constexpr double kStandFor = 2;  // a red light passes without prompts for most of its time
-        return now_ - stoodSince_ > kStandFor;
     }
 
     // The tank is written a few times a minute, not in every frame.
@@ -108,10 +94,6 @@ private:
     int nearestYard() const {
         const auto closer = [&](const Yard& a, const Yard& b) { return distance(a.at, player_) < distance(b.at, player_); };
         return static_cast<int>(std::min_element(yards_.begin(), yards_.end(), closer) - yards_.begin());
-    }
-    bool isAtYard() const {
-        constexpr float kAtYard = 35;
-        return distance(yards_[static_cast<size_t>(nearestYard())].at, player_) < kAtYard;
     }
 
     static void markYards() {
@@ -129,8 +111,6 @@ private:
         return miles > 0 ? miles * 1609.344f : INFINITY;
     }
 
-    void openBoard() { postBoard(), desk_.openBoard(); }
-
     // The board stays the same for a while, so that a look at the phone doesn't change it.
     void postBoard() {
         constexpr double kFreshFor = 900;
@@ -145,15 +125,13 @@ private:
 
     void obey(const Order& order) {
         if (order.kind == Order::Kind::Drop) return haul_.giveUp();
+        if (order.kind == Order::Kind::LeaveItToTheCrew) return haul_.skipParking(world_);
         const Contract contract = order.contract;
         rig_.release();
         rig_.read(world_);
         if (!haul_.accept(contract, site(contract.to).pad.bay, world_)) return;
         board_.clear(), hadRobbers_ = false, robbedAt_ = 0;
-        paidAt_ = kNever;
-        const std::string words = assignment(contract, yards_);
-        log(words);
-        hudSubtitle(words.c_str(), 5000);
+        log("Dispatch: " + assignment(contract, yards_));
         aim();
     }
 
@@ -165,18 +143,24 @@ private:
         access_.keep(distance(yards_[static_cast<size_t>(yard)].at, player_) < kYardReach && welcome_.at(yard, now_), player, now_);
     }
 
-    void clearLane() {
-        constexpr float kWellBefore = 400;
+    void readyBay() {
+        constexpr float kWellBefore = 400, kConesFrom = 120;
         const bool toYard = haul_.stage() == Stage::ToYard;
         const Pad& pad = site(toYard ? haul_.contract().from : haul_.contract().to).pad;
-        if (haul_.running() && distance(pad.bay.at, player_) < kWellBefore) lane_.keep(pad, PLAYER::PLAYER_PED_ID(), rig_.truck(), rig_.trailer(), now_);
+        const float away = distance(pad.bay.at, player_);
+        if (haul_.running() && away < kWellBefore) lane_.keep(pad, PLAYER::PLAYER_PED_ID(), rig_.truck(), rig_.trailer(), now_);
         else lane_.release();
+        if (!haul_.running()) cones_.clear();
+        else if (!toYard && away < kConesFrom) cones_.put(pad);
     }
 
     void servePhone() {
         phone_.follow(haul_);
         page_.hear(now_);
         if (page_.takeOpened()) phone_.opened();
+        if (page_.isOpen()) ringer_.read();
+        else if (wasOpen_) phone_.closed();
+        wasOpen_ = page_.isOpen();
         if (page_.isOpen() && !haul_.running()) postBoard();
         if (const std::optional<int> row = page_.takeRow(now_))
             if (const std::optional<Order> order = phone_.press(*row, haul_, board_, record_.reputation)) obey(*order);
@@ -197,25 +181,30 @@ private:
         if (haul_.stage() == Stage::ToYard || haul_.stage() == Stage::Loose) rig_.couple(now_);
     }
 
-    // At most one hold-up in a haul. It is over when the robbers are, or when they have what they came for.
+    // At most one hold-up in a haul. It ends with the robbers, the driver or the truck.
     void meetRobbers() {
         if (rig_.drives()) trail_.pass(rig_.spot());
         if (robbers_.areHere()) {
-            const std::optional<Ambush> end = haul_.running() ? holdUp_.follow(now_, robbers_.look(rig_.truck(), rig_.trailer())) : Ambush::None;
-            if (end) haul_.ambushed(*end), robbers_.leave();
+            const Ped player = PLAYER::PLAYER_PED_ID();
+            const auto [robbers, away] = robbers_.look(player);
+            const bool isOver = holdUp_.isOver(now_, robbers, away);
+            if (isOver && haul_.running()) haul_.ambushEnded();
+            if (isOver || !haul_.running()) robbers_.leave();
+            else robbers_.attack(rig_.truck(), player, now_);
             return;
         }
         const float hauled = haul_.metresHauled(), step = hauled - std::exchange(robbedAt_, hauled);
         if (!robberies_ || hadRobbers_ || haul_.stage() != Stage::Hooked || !rig_.drives() || step <= 0 || world_.wanted > 0 || world_.policeSee) return;
         const Contract& contract = haul_.contract();
         const Road road{hauled, distance(world_.trailer, site(contract.to).pad.bay.at), isNight(CLOCK::GET_CLOCK_HOURS()), onlookers_.isLonely(), cargoOf(contract).illegal};
-        if (!strikes(road, step, random_) || !robbers_.come(trail_, rig_.truck(), PLAYER::PLAYER_PED_ID())) return;
+        if (!strikes(road, step, random_) || !robbers_.come(trail_, rig_.truck())) return;
         hadRobbers_ = true, holdUp_ = {};
         haul_.ambush();
     }
 
     // The line on the map leads to the trailer first, then to the bay.
     void aim() {
+        aimedIn_ = haul_.stage();
         route_.end();
         if (goal_) mapMarkerRemove(goal_), goal_ = 0;
         if (!haul_.running()) return;
@@ -224,47 +213,24 @@ private:
         const Point at = haul_.stage() == Stage::Loose ? world_.trailer : pad.bay.at;
         goal_ = mapMarkerAdd(vector(at, pad.height), VH_MARKER_OBJECTIVE);
         route_.begin(vector(at, pad.height));
-        hudObjective(nextStep(haul_, yards_).c_str(), 9000);
     }
 
     void tell(Event event) {
-        log(dispatch(event, haul_, yards_));
-        hudSubtitle(dispatch(event, haul_, yards_).c_str(), 6000);
+        const std::string words = dispatch(event, haul_, yards_);
+        log("Dispatch: " + words);
+        if (event != Event::GaveUp) phone_.receive(words), page_.isOpen() ? void() : ringer_.ring(PLAYER::PLAYER_PED_ID());
         if (event == Event::Delivered) pay();
         if (event == Event::Rumbled) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(PLAYER::PLAYER_PED_ID(), 2);
-        if (event != Event::GettingTired && event != Event::WornOut) aim();
-        if (!haul_.running()) hudObjectiveClear(), rig_.release();
+        if (haul_.stage() != aimedIn_) aim();
+        if (!haul_.running()) rig_.release();
     }
 
     void pay() {
-        paidAt_ = now_;
         const PaySlip& slip = haul_.slip();
         const int64_t dollars = slip.total() / 100;
         if (dollars > 0 && !moneyAdd(VH_MONEY_CHECKING, dollars) && !moneyAdd(VH_MONEY_WALLET, dollars)) log("The game took no money.");
         record_.add(slip, haul_.metresHauled());
         if (!file_.save(record_)) log("The record could not be saved.");
-    }
-
-    void offerPrompts() {
-        const bool closed = desk_.menu() == Desk::Menu::None;
-        const bool inCab = rig_.drives() && standsStill();
-        if (skip_.offer(closed && inCab && haul_.stage() == Stage::AtBay && !haul_.isHunted())) haul_.skipParking(world_);
-        if (loads_.offer(closed && inCab && !haul_.running())) openBoard();
-        if (options_.offer(closed && inCab && haul_.running() && haul_.stage() != Stage::AtBay)) desk_.openHaul();
-        if (office_.offer(closed && !rig_.inVehicle() && !haul_.running() && isAtYard())) openBoard();
-    }
-
-    void draw() const {
-        constexpr double kShowSlip = 14;
-        constexpr const char* kHint = "Arrows choose    Enter takes it    Backspace closes";
-        if (haul_.stage() == Stage::AtBay) {
-            const Site& to = site(haul_.contract().to);
-            drawing::bay(to.pad.bay, to.pad.height, judge(to.pad.bay, world_.trailer, world_.trailerHeading, 0).has_value());
-        }
-        if (desk_.menu() == Desk::Menu::Board) return drawing::panel(counterPanel(desk_.counter(), board_, yards_, record_.reputation, desk_.chosen()), kHint);
-        if (desk_.menu() == Desk::Menu::Haul) return drawing::panel(haulMenuPanel(desk_.chosen()), kHint);
-        if (haul_.stage() == Stage::Paid && paidAt_ != kNever && now_ - paidAt_ < kShowSlip) return drawing::panel(slipPanel(haul_));
-        if (haul_.running() && rig_.drives()) drawing::panel(haulPanel(haul_, world_, yards_));
     }
 
     RecordFile file_;
@@ -274,29 +240,26 @@ private:
     std::vector<Contract> board_;
     Haul haul_;
     World world_;
-    Desk desk_;
     Phone phone_;
     PhonePage page_;
-    Keys keys_;
     Rig rig_;
     Onlookers onlookers_;
     Robbers robbers_;
     Trail trail_;
     HoldUp holdUp_;
+    Stage aimedIn_ = Stage::Board;
     Welcome welcome_;
     Access access_;
     Lane lane_;
+    Cones cones_;
+    Ringer ringer_;
     Route route_;
-    Prompt loads_{"saltgrass_loads", "Saltgrass loads", Prompt::Shown::InVehicle};
-    Prompt options_{"saltgrass_options", "Haul options", Prompt::Shown::InVehicle};
-    Prompt skip_{"saltgrass_skip", "Let the yard crew park it", Prompt::Shown::InVehicle};
-    Prompt office_{"saltgrass_office", "Ask Saltgrass for a load", Prompt::Shown::OnFoot};
     Point player_, postedFor_;
     int lastTimer_ = 0, goal_ = 0;
     float litres_ = 0, robbedAt_ = 0;
     Wishes wishes_ = wishes();
-    bool hadRobbers_ = false, robberies_ = configGetBool("hauls", "robberies", TRUE) != FALSE;
-    double now_ = 0, stoodSince_ = 0, postedAt_ = 0, paidAt_ = kNever, nextTry_ = 0;
+    bool wasOpen_ = false, hadRobbers_ = false, robberies_ = configGetBool("hauls", "robberies", TRUE) != FALSE;
+    double now_ = 0, postedAt_ = 0, nextTry_ = 0;
 };
 
 // The functions the route needs are where they are in this one build only.
