@@ -45,7 +45,7 @@ inline const std::string& nameOf(const std::vector<Yard>& yards, int yard) { ret
 inline Panel boardPanel(const std::vector<Contract>& board, const std::vector<Yard>& yards, int chosen) {
     Panel panel{"Saltgrass Freight", {}, board.empty() ? -1 : chosen};
     for (const Contract& c : board)
-        panel.lines.push_back({cargoOf(c).name, dollars(c.payCents), nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres) + (cargoOf(c).illegal ? ", no papers" : isLong(c) ? ", long haul" : "")});
+        panel.lines.push_back({cargoOf(c).name, dollars(c.payCents), nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres) + (cargoOf(c).illegal ? ", illegal" : isLong(c) ? ", long" : "")});
     if (board.empty()) panel.lines.push_back({"No loads around here. Try another yard.", {}, {}});
     return panel;
 }

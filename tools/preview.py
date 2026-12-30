@@ -18,13 +18,13 @@ COLOURS = {
 STATES = [
     ("Saltgrass Freight", "Pick a load. The trailer waits in the yard.",
      [("Reputation", "340"), ("Hauls", "28"), ("Hauled", "112.4 mi"), ("Earned", "$48,204.75")],
-     [("Hospital scanners", "$2,812.34", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Storm shutters", "$1,120.00", "Barnacle Lane to Timber Fork, 6.1 mi"),
-      ("Patio furniture", "$890.50", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Aquarium glass", "$1,960.10", "Pelican Flats to Timber Fork, 5.8 mi")]),
-    ("Hospital scanners", "Back into the marked bay at Pelican Flats, or skip it.",
-     [("From", "Barnacle Lane"), ("To", "Pelican Flats"), ("Pay", "$2,812.34"), ("Cargo", "100%"), ("Time", "12:05 late"), ("You", "Getting tired")],
+     [("Hospital scanners", "$2,812.34", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Untaxed cigarettes", "$2,140.00", "Palmetto Stacks to Pelican Flats, 5.0 mi, illegal"),
+      ("Patio furniture", "$890.50", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Aquarium glass", "$2,460.10", "Palmetto Stacks to Pelican Flats, 11.1 mi, long")]),
+    ("Hospital scanners", "Lose the police before you go to Palmetto Stacks.",
+     [("From", "Barnacle Lane"), ("To", "Pelican Flats"), ("Pay", "$2,812.34"), ("Cargo", "100%"), ("Time", "12:05 late"), ("Police", "Suspicious"), ("You", "Getting tired")],
      [("Drop this haul", "", "Asks once more")]),
     ("Pay slip", "Delivered to Pelican Flats.",
-     [("Hospital scanners", "$2,812.34"), ("Damaged cargo", "-$281.20"), ("Late", "-$140.10"), ("Driving tired", "-$60.00"), ("Parking", "+$120.00"),
+     [("Hospital scanners", "$2,812.34"), ("Damaged cargo", "-$281.20"), ("Late", "-$140.10"), ("Driving tired", "-$60.00"), ("Danger money", "+$281.20"),
       ("Total", "$2,451.04"), ("Reputation", "+12")],
      [("Find another load", "", "")]),
 ]
