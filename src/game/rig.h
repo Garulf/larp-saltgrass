@@ -80,8 +80,9 @@ public:
     void couple(double now) {
         if (!drives_ || !hasTrailer()) return;
         const Vector3 a = place(truck_), b = place(trailer_);
-        const float bend = std::remainder(ENTITY::GET_ENTITY_HEADING(truck_) - ENTITY::GET_ENTITY_HEADING(trailer_), 6.2831853f) * kDegrees;
-        if (coupler_.shouldHook({now, isHooked(), std::hypot(a.x - b.x, a.y - b.y), bend, speed()})) VEHICLE::ATTACH_VEHICLE_TO_TRAILER(truck_, trailer_, 1.0f);
+        const float trailerTurned = std::remainder(ENTITY::GET_ENTITY_HEADING(trailer_) - ENTITY::GET_ENTITY_HEADING(truck_), 6.2831853f);
+        // The game sets the trailer to the angle it is given, so it gets the one that is there.
+        if (coupler_.shouldHook({now, isHooked(), std::hypot(a.x - b.x, a.y - b.y), trailerTurned * kDegrees, speed()})) VEHICLE::ATTACH_VEHICLE_TO_TRAILER(truck_, trailer_, trailerTurned);
     }
 
     void read(saltgrass::World& world) const {

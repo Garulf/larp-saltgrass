@@ -146,7 +146,6 @@ bool setDown(const char* what, uint64_t model, Vector3 at, float heading, Vehicl
     return stands(what, out);
 }
 
-// From further apart the game's hook throws the trailer sideways.
 constexpr float kHookedFrom = 7;
 
 const char* makeRigAt(const Vector3& road, float heading, Rig& rig) {
@@ -166,7 +165,7 @@ const char* makeRigAt(const Vector3& road, float heading, Rig& rig) {
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
     quietly(1500);
     rig.tell("before hooking");
-    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
+    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 0);
     quietly(3000);
     rig.tell("after hooking");
     if (!rig.hooked()) return "the trailer did not hook";
@@ -369,7 +368,7 @@ void tryYard(const Candidate& one) {
     stands("the truck", rig.truck), stands("the trailer", rig.trailer);
     lookFromCab(kHalfTurn, 3500);
     lookFromCab(0, 2500);
-    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
+    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 0);
     VEHICLE::SET_VEHICLE_ENGINE_ON(rig.truck, TRUE, TRUE, FALSE);
     quietly(1500);
     const saltgrass::Site& home = saltgrass::kSites[distance(pad.bay.at, saltgrass::kSites[0].pad.bay.at) < 1000 ? 1 : 0];
@@ -484,7 +483,7 @@ bool carryNear(const Rig& rig, const saltgrass::Pad& pad) {
     put(rig.truck, spot(kBefore + kHookedFrom)), put(rig.trailer, lane);
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
-    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
+    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 0);
     quietly(3000);
     rig.tell("set down near the yard");
     return rig.hooked() && stands("the truck", rig.truck) && stands("the trailer", rig.trailer);
