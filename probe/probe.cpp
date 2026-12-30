@@ -8,6 +8,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "sdk/inc/main.h"
@@ -564,6 +565,8 @@ const char* haul() {
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
 }
 
+int g_policeFaction = 0;
+
 struct Patrol {
     Vehicle car;
     Ped driver;
@@ -581,6 +584,7 @@ Patrol callPolice() {
             const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(cars[k], -1);
             if (!driver.valid()) continue;
             say("police: car %016llX, driver %016llX of faction %d, %.0f m off", static_cast<unsigned long long>(model::of(cars[k])), static_cast<unsigned long long>(model::of(driver)), ENTITY::VI_GET_ENTITY_FACTION(driver), apart(placeOf(cars[k]), at));
+            g_policeFaction = ENTITY::VI_GET_ENTITY_FACTION(driver);
             return {Vehicle(cars[k]), driver};
         }
         WAIT(500);
@@ -628,6 +632,32 @@ void tryPolice(const Rig& rig) {
     waitToHear("You're clear", 15);
 }
 
+// Watches the traffic of a big street for patrols that nobody called, to learn whether the job would see them as police.
+void watchPatrols(int seconds) {
+    const Place street = {-1237, 1262, 6};
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    arrive(street);
+    std::map<int, bool> told;
+    size_t most = 0;
+    for (int i = 0; i < seconds * 2; i++) {
+        Entity cars[192];
+        const Vector3 at = placeOf(me());
+        const int count = std::clamp(worldGetNear(VH_WORLD_VEHICLES, &at, 250, cars, 192), 0, 192);
+        size_t driven = 0;
+        for (int k = 0; k < count; k++) {
+            const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(cars[k], -1);
+            const bool isLaw = _UNNAMED::VI_IS_LAW_VEHICLE(cars[k]) != FALSE, isOfficer = driver.valid() && g_policeFaction != 0 && ENTITY::VI_GET_ENTITY_FACTION(driver) == g_policeFaction;
+            driven += driver.valid();
+            const uint64_t key = model::of(cars[k]);
+            if ((isLaw || isOfficer) && !std::exchange(told[static_cast<int>(key >> 32)], true)) say("patrol: car %016llX, law vehicle %d, driven %d, by an officer %d", static_cast<unsigned long long>(key), isLaw, driver.valid(), isOfficer);
+        }
+        most = std::max(most, driven);
+        WAIT(500);
+    }
+    say("traffic watched for %d s, at most %d driven vehicles, wanted level %d", seconds, static_cast<int>(most), PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+}
+
 // An illegal load by night: the police find out, lose the driver, and the crew parks the trailer.
 const char* night() {
     CLOCK::SET_CLOCK_TIME(23, 0, 0, FALSE);
@@ -642,6 +672,7 @@ const char* night() {
     say("step crew");
     const bool paid = waitToHear("signed for it", 60);
     followFocus(paid ? 15 : 5);
+    watchPatrols(90);
     return paid ? "the crew parked it and paid" : "nobody paid";
 }
 
