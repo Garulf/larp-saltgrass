@@ -50,6 +50,14 @@ struct Pad {
     float fromMiddle = 0;
 };
 
+// Whether something as big as a truck, standing at SPOT, is in the way of a rig that backs into the bay.
+inline bool blocks(const Bay& bay, Point spot) {
+    constexpr float kBehind = 13, kAhead = 34, kBeside = 7;
+    const float angle = bay.heading * std::numbers::pi_v<float> / 180, dx = spot.x - bay.at.x, dy = spot.y - bay.at.y;
+    const float ahead = -std::sin(angle) * dx + std::cos(angle) * dy, beside = std::cos(angle) * dx + std::sin(angle) * dy;
+    return ahead > -kBehind && ahead < kAhead && std::fabs(beside) < kBeside;
+}
+
 namespace pads {
 
 inline constexpr float kHalfWidth = 2.5f, kHalfTrailer = 7, kApron = 18;  // the apron is the room to swing in before the bay

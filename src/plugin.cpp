@@ -12,6 +12,7 @@
 #include "game/drawing.h"
 #include "game/image.h"
 #include "game/keys.h"
+#include "game/lane.h"
 #include "game/layout_hook.h"
 #include "game/onlookers.h"
 #include "game/phone_page.h"
@@ -58,6 +59,7 @@ public:
         if (haul_.running()) attend(), rig_.fill(now_);
         meetRobbers();
         beLetIn();
+        clearLane();
         servePhone();
         offerPrompts();
         draw();
@@ -161,6 +163,14 @@ private:
         welcome_.follow(now_, haul_.running() ? &haul_.contract() : nullptr, isViolent);
         const int yard = nearestYard();
         access_.keep(distance(yards_[static_cast<size_t>(yard)].at, player_) < kYardReach && welcome_.at(yard, now_), player, now_);
+    }
+
+    void clearLane() {
+        constexpr float kWellBefore = 400;
+        const bool toYard = haul_.stage() == Stage::ToYard;
+        const Pad& pad = site(toYard ? haul_.contract().from : haul_.contract().to).pad;
+        if (haul_.running() && distance(pad.bay.at, player_) < kWellBefore) lane_.keep(pad, PLAYER::PLAYER_PED_ID(), rig_.truck(), rig_.trailer(), now_);
+        else lane_.release();
     }
 
     void servePhone() {
@@ -275,6 +285,7 @@ private:
     HoldUp holdUp_;
     Welcome welcome_;
     Access access_;
+    Lane lane_;
     Route route_;
     Prompt loads_{"saltgrass_loads", "Saltgrass loads", Prompt::Shown::InVehicle};
     Prompt options_{"saltgrass_options", "Haul options", Prompt::Shown::InVehicle};

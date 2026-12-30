@@ -66,3 +66,11 @@ TEST("a fence that can't be seen from above keeps a truck out") {
     for (int row = 0; row < Ground::kSide; row++) ground.block(fence, row);
     for (const Pad& pad : findPads(ground, kMiddle, kRoad, 8)) CHECK(pad.bay.at.x > kMiddle.x + 21);
 }
+
+TEST("what stands in the bay or before it is in the way, what stands beside it is not") {
+    const Bay bay{{951, 2184}, 225};
+    for (const float ahead : {-6.0f, 0.0f, 13.0f, 30.0f}) CHECK(blocks(bay, pads::along(bay.at, bay.heading, ahead, 0)));
+    CHECK(blocks(bay, pads::along(bay.at, bay.heading, 13, 4)) && blocks(bay, pads::along(bay.at, bay.heading, 13, -4)));
+    CHECK(!blocks(bay, pads::along(bay.at, bay.heading, 0, 9)) && !blocks(bay, pads::along(bay.at, bay.heading, 0, -9)));
+    CHECK(!blocks(bay, pads::along(bay.at, bay.heading, 40, 0)) && !blocks(bay, pads::along(bay.at, bay.heading, -20, 0)));
+}

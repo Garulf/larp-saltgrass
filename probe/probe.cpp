@@ -462,7 +462,12 @@ bool carryNear(const Rig& rig, const saltgrass::Pad& pad) {
         ENTITY::FREEZE_ENTITY_POSITION(one, FALSE);
         quietly(2000);
     };
-    put(rig.trailer, spot(kBefore)), put(rig.truck, spot(kBefore + kGap));
+    const Vector3 lane = spot(kBefore);
+    for (int i = 0; i < 6; i++) quietly(1000);  // the job clears the way
+    Entity cars[16];
+    const int others = std::min(worldGetNear(VH_WORLD_VEHICLES, &lane, 14, cars, 16), 16);
+    for (int i = 0; i < others; i++) say("in the way: %08X, %.1f m off", static_cast<unsigned>(model::of(cars[i]) >> 32), apart(placeOf(cars[i]), lane));
+    put(rig.trailer, lane), put(rig.truck, spot(kBefore + kGap));
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
     VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
