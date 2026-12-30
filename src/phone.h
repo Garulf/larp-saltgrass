@@ -31,7 +31,7 @@ public:
         if (haul.running() && asksToDrop_) return {"Drop this haul?", "You get no pay for it, and your reputation stays as it is.", {}, {{"Keep hauling", {}, {}}, {"Drop it", {}, "No pay"}}};
         if (haul.running()) return hauling(haul, world, yards);
         if (haul.stage() == Stage::Paid && !slipSeen_) return paid(haul, yards);
-        PhoneView view{"Saltgrass Freight", board.empty() ? "No loads around here. Try another yard." : "Pick a load. The trailer waits in the yard.", {}, boardPanel(board, yards, 0).lines};
+        PhoneView view{"Saltgrass Freight", invitation(board), {}, boardPanel(board, yards, 0, Marks::Left).lines};
         view.rows.resize(std::min(board.size(), kRows));
         view.facts = {{"Reputation", std::to_string(record.reputation), {}}, {"Hauls", std::to_string(record.hauls), {}}, {"Hauled", miles(record.metres), {}}, {"Earned", dollars(record.earnedCents), {}}};
         return view;
@@ -49,6 +49,13 @@ public:
     }
 
 private:
+    static std::string invitation(const std::vector<Contract>& board) {
+        if (board.empty()) return "No loads around here. Try another yard.";
+        const auto shady = std::find_if(board.begin(), board.end(), [](const Contract& c) { return cargoOf(c).illegal; });
+        if (shady == board.end()) return "Pick a load. The trailer waits in the yard.";
+        return std::string("Pick a load. ") + cargoOf(*shady).name + ": off the books, so mind the police.";
+    }
+
     static PhoneView hauling(const Haul& haul, const World& world, const std::vector<Yard>& yards) {
         const Contract& job = haul.contract();
         PhoneView view{cargoOf(job).name, nextStep(haul, yards), {}, {{"Drop this haul", {}, "Asks once more"}}};

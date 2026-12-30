@@ -42,10 +42,12 @@ inline std::string clock(double seconds) {
 
 inline const std::string& nameOf(const std::vector<Yard>& yards, int yard) { return yards[static_cast<size_t>(yard)].name; }
 
-inline Panel boardPanel(const std::vector<Contract>& board, const std::vector<Yard>& yards, int chosen) {
+enum class Marks { Shown, Left };  // whether a load says that it is long or illegal: the phone has no room for that
+
+inline Panel boardPanel(const std::vector<Contract>& board, const std::vector<Yard>& yards, int chosen, Marks marks = Marks::Shown) {
     Panel panel{"Saltgrass Freight", {}, board.empty() ? -1 : chosen};
     for (const Contract& c : board)
-        panel.lines.push_back({cargoOf(c).name, dollars(c.payCents), nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres) + (cargoOf(c).illegal ? ", illegal" : isLong(c) ? ", long" : "")});
+        panel.lines.push_back({cargoOf(c).name, dollars(c.payCents), nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres) + (marks == Marks::Left ? "" : cargoOf(c).illegal ? ", illegal" : isLong(c) ? ", long haul" : "")});
     if (board.empty()) panel.lines.push_back({"No loads around here. Try another yard.", {}, {}});
     return panel;
 }

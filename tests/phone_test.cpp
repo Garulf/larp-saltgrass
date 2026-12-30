@@ -24,6 +24,13 @@ TEST("an empty board has no rows and says so") {
     CHECK(view.rows.empty() && view.hint.find("No loads") == 0 && fits(view));
 }
 
+TEST("the page says which load is illegal, and an honest board says nothing of it") {
+    Contract shady = kJob;
+    while (!cargoOf(shady).illegal) shady.cargo++;
+    CHECK(Phone().view({}, {}, {kJob, shady}, kYards, {}).hint.find(cargoOf(shady).name) != std::string::npos);
+    CHECK(Phone().view({}, {}, kBoard, kYards, {}).hint.find("police") == std::string::npos);
+}
+
 TEST("a haul is dropped only after a second question") {
     Phone phone;
     Haul haul;

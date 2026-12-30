@@ -55,7 +55,7 @@ def row(index):
             rect(6, 6, INNER - 12, ROW_HEIGHT - 12, WHITE, 24, edge=(LINE, 3)),
             text(32, 22, 480, slot=f"row_{index}", size=46, bold=True),
             text(INNER - 292, 22, 260, slot=f"row_{index}_value", size=46, bold=True, align="RIGHT"),
-            text(32, 84, INNER - 64, slot=f"row_{index}_note", size=35, color=SOFT),
+            text(32, 84, INNER - 64, slot=f"row_{index}_note", size=36, color=SOFT),
             ring,
         ),
         type="rage__fwuiPanel",

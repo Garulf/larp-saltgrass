@@ -16,10 +16,10 @@ COLOURS = {
 
 # title, hint, facts, rows: as long as the longest the plugin writes
 STATES = [
-    ("Saltgrass Freight", "Pick a load. The trailer waits in the yard.",
+    ("Saltgrass Freight", "Pick a load. Untaxed cigarettes: off the books, so mind the police.",
      [("Reputation", "340"), ("Hauls", "28"), ("Hauled", "112.4 mi"), ("Earned", "$48,204.75")],
-     [("Hospital scanners", "$2,812.34", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Untaxed cigarettes", "$2,140.00", "Palmetto Stacks to Pelican Flats, 5.0 mi, illegal"),
-      ("Patio furniture", "$890.50", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Aquarium glass", "$2,460.10", "Palmetto Stacks to Pelican Flats, 11.1 mi, long")]),
+     [("Hospital scanners", "$2,812.34", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Untaxed cigarettes", "$2,140.00", "Palmetto Stacks to Pelican Flats, 5.0 mi"),
+      ("Patio furniture", "$890.50", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Aquarium glass", "$2,460.10", "Palmetto Stacks to Pelican Flats, 11.1 mi")]),
     ("Hospital scanners", "Lose the police before you go to Palmetto Stacks.",
      [("From", "Barnacle Lane"), ("To", "Pelican Flats"), ("Pay", "$2,812.34"), ("Cargo", "100%"), ("Time", "12:05 late"), ("Police", "Suspicious"), ("You", "Getting tired")],
      [("Drop this haul", "", "Asks once more")]),
@@ -70,7 +70,7 @@ def draw(element, slots):
     if kind == "UIText":
         weight = 700 if element.findtext("Style") == "PHONE_MESSAGING_CONTENT_CARD_TEXT" else 400
         wrap = "normal" if element.findtext("ParagraphStyle") == "MULTILINE" else "nowrap"
-        style += (f"font:{weight} {value(element, 'PointSize') * 0.945}px/1.32 Inter,Arial,sans-serif;letter-spacing:.02em;"
+        style += (f"font:{weight} {value(element, 'PointSize') }px/1.32 Inter,Arial,sans-serif;letter-spacing:.02em;"
                   f"color:{COLOURS[element.findtext('Color')]};text-align:{element.findtext('HAlign').lower()};white-space:{wrap};")
         return f'<div class="text" style="{style}">{html.escape(slots[bound(element, "Text").removeprefix("t_")])}</div>'
     return f'<div style="{style}">{"".join(draw(child, slots) for child in element.findall("Children/Item"))}</div>'
