@@ -69,7 +69,8 @@ private:
         if (passed >= 0 && passed < 1) now_ += passed;
         else page_.forget();
         const Ped player = PLAYER::PLAYER_PED_ID();
-        if (!player.valid() || !ENTITY::DOES_ENTITY_EXIST(player) || CAM::IS_SCREEN_FADED_OUT()) return false;
+        if (CAM::IS_SCREEN_FADED_OUT()) return capture_.screenIsBlack(world_.wanted), false;
+        if (!player.valid() || !ENTITY::DOES_ENTITY_EXIST(player)) return false;
         const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, TRUE);
         player_ = {at.x, at.y};
         isViolent_ = PED::IS_PED_SHOOTING(player) || PED::IS_PED_IN_MELEE_COMBAT(player);
@@ -81,7 +82,7 @@ private:
         world_.policeSee = onlookers_.policeSee();
         world_.wanted = PLAYER::GET_PLAYER_WANTED_LEVEL(player);
         world_.died = ENTITY::IS_ENTITY_DEAD(player) != FALSE;
-        world_.arrested = PLAYER::VI_IS_PLAYER_IN_ANY_ARREST_STATE() != FALSE;
+        world_.arrested = capture_.isTaken(world_.wanted);
         return true;
     }
 
@@ -266,6 +267,7 @@ private:
     HoldUp holdUp_;
     Victim victim_;
     Shield shield_;
+    Capture capture_;
     Stage aimedIn_ = Stage::Board;
     bool sawGoal_ = false;
     Welcome welcome_;

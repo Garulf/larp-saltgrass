@@ -583,15 +583,33 @@ Patrol learnPatrol() {
         }
         WAIT(500);
     }
-    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
+    if (!patrol.car) say("no police came");
     say("police here: car %016llX, driver %016llX", static_cast<unsigned long long>(patrol.car), static_cast<unsigned long long>(patrol.driver));
     return patrol;
+}
+
+// Those who came for the wanted level would go on with it.
+void removePolice() {
+    Entity all[256];
+    const Vector3 at = placeOf(me());
+    const int cars = std::min(worldGetNear(VH_WORLD_VEHICLES, &at, 300, all, 256), 256);
+    std::vector<Entity> police;
+    for (int i = 0; i < cars; i++) {
+        if (!_UNNAMED::VI_IS_LAW_VEHICLE(all[i])) continue;
+        if (const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(all[i], -1); driver.valid()) police.push_back(driver);
+        if (const Ped mate = VEHICLE::GET_PED_IN_VEHICLE_SEAT(all[i], 0); mate.valid()) police.push_back(mate);
+        police.push_back(all[i]);
+    }
+    for (Entity one : police) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(one, TRUE, TRUE), ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
+    say("sent away: %d", static_cast<int>(police.size()));
 }
 
 // A police car stands behind the trailer until the job says that the load is found out. Then the police lose the driver.
 void tryPolice(const Rig& rig) {
     const Patrol patrol = learnPatrol();
-    if (!patrol.car) return say("no police came");
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
+    removePolice();
+    if (!patrol.car) return;
     quietly(3000);
     Vehicle car;
     Ped driver;
@@ -625,6 +643,18 @@ const char* night() {
     const bool paid = waitToHear("signed for it", 60);
     followFocus(paid ? 15 : 5);
     return paid ? "the crew parked it and paid" : "nobody paid";
+}
+
+// The police come for a driver with an illegal load, who waits for them.
+const char* arrest() {
+    CLOCK::SET_CLOCK_TIME(23, 0, 0, FALSE);
+    Rig rig;
+    if (const char* problem = takeAndHook(rig)) return problem;
+    ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
+    learnPatrol();
+    const bool seized = waitToHear("The police have the load", 120);
+    ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);
+    return seized ? "the driver was arrested and the load is gone" : "the job saw no arrest";
 }
 
 // A new flatbed for each load, as in a haul: the game gives the trailer a random body.
@@ -945,7 +975,7 @@ void scriptMain() {
         _UNNAMED::VI_SET_IDLE_CAMERA_DISABLED(TRUE);  // it would look away from what the film is to show
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : test == "night" ? night() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : test == "night" ? night() : test == "arrest" ? arrest() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);

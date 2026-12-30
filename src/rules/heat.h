@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace saltgrass {
 
@@ -26,6 +27,17 @@ public:
 private:
     double level_ = 0;
     bool isBlown_ = false;
+};
+
+// The game shows an arrest as a black screen with the wanted level gone after it, and tells of it in no other way.
+class Capture {
+public:
+    void screenIsBlack(int wanted) { isDark_ = isDark_ || wanted > 0; }
+    // Call once the screen is back. Tells it one time.
+    bool isTaken(int wanted) { return std::exchange(isDark_, false) && wanted == 0; }
+
+private:
+    bool isDark_ = false;
 };
 
 }  // namespace saltgrass

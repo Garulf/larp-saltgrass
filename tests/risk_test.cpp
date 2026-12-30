@@ -142,3 +142,14 @@ TEST("whoever is held up is a victim until a while after it, unless they fight b
     smuggler.heldUp(10, false, true);
     CHECK(!smuggler.isOne(10));
 }
+
+TEST("a black screen that ends the wanted level is an arrest, told once") {
+    Capture capture;
+    capture.screenIsBlack(0);
+    CHECK(!capture.isTaken(0));
+    capture.screenIsBlack(2), capture.screenIsBlack(0);
+    CHECK(capture.isTaken(0));
+    CHECK(!capture.isTaken(0));
+    capture.screenIsBlack(2);
+    CHECK(!capture.isTaken(2));
+}
