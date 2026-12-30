@@ -574,6 +574,22 @@ Vehicle freshDeck(const Vector3& at, float heading, float ground) {
     return {};
 }
 
+// What is on and around the trailer: each thing's model, how far along the deck it is, and how high.
+void tellThings(Vehicle trailer) {
+    Entity things[64];
+    const Vector3 middle = placeOf(trailer);
+    const int count = std::min(worldGetNear(VH_WORLD_OBJECTS, &middle, 9, things, 64), 64);
+    std::string row;
+    for (int i = 0; i < count; i++) {
+        const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer, placeOf(things[i]));
+        char one[64];
+        std::snprintf(one, sizeof(one), " %016llX:%.1f,%.1f,%.1f", static_cast<unsigned long long>(model::of(things[i])), at.x, at.y, at.z);
+        if (row.size() + 40 > 200) say("  things%s", row.c_str()), row.clear();
+        row += one;
+    }
+    say("  things%s", row.c_str());
+}
+
 // Half of each load, then mixes, each put on a new trailer by the job's own code.
 void tryAmounts(const Vector3& at, float heading, float ground) {
     using namespace saltgrass;
@@ -587,6 +603,7 @@ void tryAmounts(const Vector3& at, float heading, float ground) {
         while (!freight.isDone() && took < 25000) lookFromCab(0, 100), freight.tend(MISC::GET_GAME_TIMER() / 1000.0), took = MISC::GET_GAME_TIMER() - began;
         lookFromCab(0, 3500);
         say("%s, %d quarters: done %d after %d ms, pieces %s", freightOf(contract).c_str(), contract.quarters, freight.isDone(), took, freight.told().c_str());
+        tellThings(trailer);
         freight.clear(), remove(trailer);
         lookFromCab(0, 300);
     };
