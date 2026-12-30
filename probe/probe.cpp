@@ -419,6 +419,80 @@ void nameFonts() {
     for (int i = 0; gameAtlasFont(i, name, sizeof(name), &ascent, &descent); i++) say("font %s", name);
 }
 
+void tellPeople(const char* yard, int second) {
+    Entity peds[64];
+    Vector3 at = placeOf(me());
+    const int count = worldGetNear(VH_WORLD_PEDS, &at, 70, peds, 64);
+    int guards = 0, aware = 0, fighting = 0;
+    for (int i = 0; i < std::min(count, 64); i++) {
+        if (peds[i] == me() || ENTITY::IS_ENTITY_DEAD(peds[i])) continue;
+        const int state = PED::VI_GET_GUARD_PED_STATE(peds[i]);
+        const bool sees = _UNNAMED::VI_IS_PED_AWARE_OF_ENTITY(peds[i], me()) != FALSE, fights = PED::IS_PED_IN_COMBAT(peds[i], me()) != FALSE;
+        guards += state != 0, aware += sees, fighting += fights;
+        if (state != 0 && second == 0) say("%s: on guard, state %d, faction %d, %.0f m away", yard, state, ENTITY::VI_GET_ENTITY_FACTION(peds[i]), apart(placeOf(peds[i]), at));
+    }
+    say("%s, %d s: people %d, on guard %d, see the player %d, fight %d, wanted %d", yard, second, count - 1, guards, aware, fighting,
+        _UNNAMED::VI_IS_PED_WANTED_BY_LAW_TYPE(me(), 0, FALSE));
+}
+
+int openGates(const char* yard, bool open) {
+    static Entity things[4000];
+    Vector3 at = placeOf(me());
+    const int count = std::min(worldGetNear(VH_WORLD_OBJECTS, &at, 70, things, 4000), 4000);
+    int doors = 0;
+    for (int i = 0; i < count; i++) {
+        const Any id = _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(things[i]);
+        if (!id || !CAM::VI_IS_DOOR_ID_VALID(id)) continue;
+        doors++;
+        const Vector3 there = placeOf(things[i]);
+        if (open) CAM::VI_SET_DOOR_SLOT_FLAGS(id, FALSE, 1 | 16777216, 0, 0), _UNNAMED::VI_SET_DOOR_OPEN_RATIO(id, 1.0f, FALSE, 2);
+        else say("%s: door %016llX at %.1f %.1f, %.0f m, locked %d, open %.2f", yard, static_cast<unsigned long long>(model::of(things[i])), there.x, there.y, apart(there, at),
+                 _UNNAMED::VI_IS_DOOR_LOCKED(id), _UNNAMED::VI_GET_DOOR_OPEN_RATIO(id));
+    }
+    say("%s: objects %d, doors %d", yard, count, doors);
+    return doors;
+}
+
+// The game's own driver takes the rig to GOAL. Ends when the trailer is CLOSE to it, or when the time is up.
+void driveFor(const Rig& rig, const Vector3& goal, float speed, int seconds, float close) {
+    PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(me(), rig.truck, goal, speed, 0, static_cast<Hash>(ENTITY::GET_ENTITY_MODEL(rig.truck)), 786603, 10.0f, 30.0f);
+    for (int i = 0; i < seconds && apart(placeOf(rig.trailer), goal) > close; i++) {
+        if (i % 5 == 0) rig.tell("driving");
+        quietly(1000);
+    }
+    TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 3000);
+    quietly(3500);
+}
+
+// The way between the yards is long and the game's driver crashes on it, so the rig is set down on the last stretch of road.
+bool carryNear(const Rig& rig, const saltgrass::Pad& pad) {
+    constexpr float kBefore = 110, kGap = 12;
+    const saltgrass::Point ahead = saltgrass::pads::along(pad.bay.at, pad.bay.heading, kBefore, 0);
+    _UNNAMED::DETACH_VEHICLE_FROM_TRAILER(rig.truck);
+    ENTITY::FREEZE_ENTITY_POSITION(rig.trailer, TRUE);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+    if (!arrive({ahead.x, ahead.y, pad.height})) return say("the road did not load"), false;
+    Vector3 road;
+    float heading = 0;
+    if (!roadNear({ahead.x, ahead.y, pad.height}, road, heading)) return say("there is no road"), false;
+    say("the road is %.0f m from the bay, %.1f %.1f %.1f", apart(road, {pad.bay.at.x, pad.bay.at.y, pad.height}), road.x, road.y, road.z);
+    const auto put = [&](Vehicle one, Vector3 at) {
+        at.z += 1;
+        ENTITY::SET_ENTITY_COORDS(one, at, FALSE, FALSE, FALSE, TRUE, 0);
+        ENTITY::SET_ENTITY_HEADING(one, heading);
+        ENTITY::FREEZE_ENTITY_POSITION(one, FALSE);
+        quietly(2000);
+    };
+    put(rig.trailer, behind(road, heading, kGap)), put(rig.truck, road);
+    ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+    PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
+    VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
+    quietly(3000);
+    rig.tell("set down near the yard");
+    return rig.hooked() && stands("the truck", rig.truck) && stands("the trailer", rig.trailer);
+}
+
 // One haul as a player has it. haul.sh presses the keys when the lines that start with "step" ask for it.
 const char* haul() {
     const saltgrass::Site& home = saltgrass::kSites[0];
@@ -453,11 +527,14 @@ const char* haul() {
         if (job.find(std::string("going to ") + site.name) != std::string::npos) to = &site;
     if (!to) return "the log names no yard to go to";
     const Vector3 goal = {to->pad.bay.at.x, to->pad.bay.at.y, to->pad.height};
-    TASK::TASK_VEHICLE_DRIVE_TO_COORD(me(), rig.truck, goal, 22.0f, 0, static_cast<Hash>(ENTITY::GET_ENTITY_MODEL(rig.truck)), 786603, 10.0f, 30.0f);
-    for (int i = 0; i < 560 && apart(placeOf(rig.trailer), goal) > 45; i++) {
-        if (i % 5 == 0) rig.tell("driving");
-        quietly(1000);
-    }
+    constexpr float kTown = 11, kYard = 6;
+    driveFor(rig, goal, kTown, 45, 45);
+    if (!carryNear(rig, to->pad)) return "the rig did not stand on the road near the other yard";
+    tellPeople(to->name, 0);
+    openGates(to->name, false);
+    driveFor(rig, goal, kYard, 60, 30);
+    openGates(to->name, false);
+    tellPeople(to->name, 60);
     say("%.0f m from the bay", apart(placeOf(rig.trailer), goal));
     if (!waitToHear("They see you at", 5)) return "the job did not see the rig arrive";
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 3000);
@@ -555,40 +632,6 @@ const char* goods() {
 }
 
 // Who and what is at a yard: people on guard, whether the player is wanted there, and the gates that are shut.
-void tellPeople(const char* yard, int second) {
-    Entity peds[64];
-    Vector3 at = placeOf(me());
-    const int count = worldGetNear(VH_WORLD_PEDS, &at, 70, peds, 64);
-    int guards = 0, aware = 0, fighting = 0;
-    for (int i = 0; i < std::min(count, 64); i++) {
-        if (peds[i] == me() || ENTITY::IS_ENTITY_DEAD(peds[i])) continue;
-        const int state = PED::VI_GET_GUARD_PED_STATE(peds[i]);
-        const bool sees = _UNNAMED::VI_IS_PED_AWARE_OF_ENTITY(peds[i], me()) != FALSE, fights = PED::IS_PED_IN_COMBAT(peds[i], me()) != FALSE;
-        guards += state != 0, aware += sees, fighting += fights;
-        if (state != 0 && second == 0) say("%s: on guard, state %d, faction %d, %.0f m away", yard, state, ENTITY::VI_GET_ENTITY_FACTION(peds[i]), apart(placeOf(peds[i]), at));
-    }
-    say("%s, %d s: people %d, on guard %d, see the player %d, fight %d, wanted %d", yard, second, count - 1, guards, aware, fighting,
-        _UNNAMED::VI_IS_PED_WANTED_BY_LAW_TYPE(me(), 0, FALSE));
-}
-
-int openGates(const char* yard, bool open) {
-    static Entity things[4000];
-    Vector3 at = placeOf(me());
-    const int count = std::min(worldGetNear(VH_WORLD_OBJECTS, &at, 70, things, 4000), 4000);
-    int doors = 0;
-    for (int i = 0; i < count; i++) {
-        const Any id = _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(things[i]);
-        if (!id || !CAM::VI_IS_DOOR_ID_VALID(id)) continue;
-        doors++;
-        const Vector3 there = placeOf(things[i]);
-        if (open) CAM::VI_SET_DOOR_SLOT_FLAGS(id, FALSE, 1 | 16777216, 0, 0), _UNNAMED::VI_SET_DOOR_OPEN_RATIO(id, 1.0f, FALSE, 2);
-        else say("%s: door %016llX at %.1f %.1f, %.0f m, locked %d, open %.2f", yard, static_cast<unsigned long long>(model::of(things[i])), there.x, there.y, apart(there, at),
-                 _UNNAMED::VI_IS_DOOR_LOCKED(id), _UNNAMED::VI_GET_DOOR_OPEN_RATIO(id));
-    }
-    say("%s: objects %d, doors %d", yard, count, doors);
-    return doors;
-}
-
 const char* access() {
     constexpr int kSeconds = 24, kStep = 4;
     for (const saltgrass::Site& site : saltgrass::kSites) {
