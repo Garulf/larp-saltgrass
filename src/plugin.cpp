@@ -176,13 +176,26 @@ private:
         constexpr float kInSight = 130;
         const Contract& contract = haul_.contract();
         const Site& from = site(contract.from);
-        const bool isNear = haul_.stage() == Stage::ToYard && distance(player_, from.pad.bay.at) < kInSight && now_ > nextTry_;
-        if (isNear && !(rig_.hasTrailer() && rig_.hasTruckNear(from.pad.bay.at))) nextTry_ = now_ + 5;
-        if (isNear && !rig_.hasTruckNear(from.pad.bay.at) && !rig_.lendTruck(from.pad)) log("The game made no truck.");
-        if (isNear && !rig_.hasTrailer()) {
-            if (!rig_.bringTrailer(from.pad, contract)) log(std::string("No trailer could be put down at ") + from.name + ".");
-        }
+        if (haul_.stage() == Stage::ToYard && distance(player_, from.pad.bay.at) < kInSight && now_ > nextTry_) bringRig(from, contract);
         if (haul_.stage() == Stage::ToYard || haul_.stage() == Stage::Loose) rig_.couple(now_);
+    }
+
+    void bringRig(const Site& from, const Contract& contract) {
+        constexpr double kStep = 1, kAfterFailure = 5, kPatience = 20, kHelpless = 25;
+        const Ped player = PLAYER::PLAYER_PED_ID();
+        const bool needsTruck = !rig_.hasTruckNear(from.pad.bay.at), needsTrailer = !rig_.hasTrailer();
+        nextTry_ = now_ + kStep;
+        if (!needsTruck && !needsTrailer) return blockedSince_.reset();
+        const std::optional<Point> spot = rig_.truckSpot(from.pad, player);
+        const bool isBayFree = rig_.isBayFree(from.pad, player);
+        if (needsTruck && spot && !rig_.lendTruck(from.pad, *spot)) log("The game made no truck."), nextTry_ = now_ + kAfterFailure;
+        if (needsTrailer && isBayFree && !rig_.bringTrailer(from.pad, contract)) log(std::string("No trailer could be put down at ") + from.name + "."), nextTry_ = now_ + kAfterFailure;
+        if ((!needsTruck || spot) && (!needsTrailer || isBayFree)) return blockedSince_.reset();
+        const double before = lastBlocked_ - blockedSince_.value_or(now_), waited = now_ - blockedSince_.value_or(now_);
+        if (!blockedSince_) blockedSince_ = now_, log(std::string("Something stands in the way at ") + from.name + ".");
+        if (waited > kPatience) lane_.sweep(player, rig_.truck(), rig_.trailer());
+        if (waited > kHelpless && before <= kHelpless) write(wayIsBlocked(from.name));  // the driver's own car, or the driver
+        lastBlocked_ = now_;
     }
 
     // At most one hold-up in a haul. It ends with the robbers, the driver or the truck.
@@ -233,10 +246,15 @@ private:
         route_.begin(vector(at, height));
     }
 
+    void write(const std::string& words) {
+        phone_.receive(words);
+        if (!page_.isOpen()) ringer_.ring(PLAYER::PLAYER_PED_ID());
+    }
+
     void tell(Event event) {
         const std::string words = dispatch(event, haul_, yards_);
         log("Dispatch: " + words);
-        if (event != Event::GaveUp) phone_.receive(words), page_.isOpen() ? void() : ringer_.ring(PLAYER::PLAYER_PED_ID());
+        if (event != Event::GaveUp) write(words);
         if (event == Event::Delivered) pay();
         if (event == Event::Rumbled) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(PLAYER::PLAYER_PED_ID(), 2);
         if (haul_.stage() != aimedIn_) aim();
@@ -282,6 +300,8 @@ private:
     Wishes wishes_ = wishes();
     bool wasOpen_ = false, isViolent_ = false, hadRobbers_ = false, robberies_ = configGetBool("hauls", "robberies", TRUE) != FALSE;
     double now_ = 0, postedAt_ = 0, nextTry_ = 0;
+    double lastBlocked_ = 0;
+    std::optional<double> blockedSince_;
 };
 
 // The functions the route needs are where they are in this one build only.

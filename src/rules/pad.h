@@ -50,12 +50,26 @@ struct Pad {
     float fromMiddle = 0;
 };
 
+struct Offset {
+    float ahead = 0, beside = 0;
+};
+inline Offset offsetFrom(const Bay& bay, Point spot) {
+    const float angle = bay.heading * std::numbers::pi_v<float> / 180, dx = spot.x - bay.at.x, dy = spot.y - bay.at.y;
+    return {-std::sin(angle) * dx + std::cos(angle) * dy, std::cos(angle) * dx + std::sin(angle) * dy};
+}
+
 // Whether something as big as a truck, standing at SPOT, is in the way of a rig that backs into the bay.
 inline bool blocks(const Bay& bay, Point spot) {
     constexpr float kBehind = 13, kAhead = 34, kBeside = 7;
-    const float angle = bay.heading * std::numbers::pi_v<float> / 180, dx = spot.x - bay.at.x, dy = spot.y - bay.at.y;
-    const float ahead = -std::sin(angle) * dx + std::cos(angle) * dy, beside = std::cos(angle) * dx + std::sin(angle) * dy;
+    const auto [ahead, beside] = offsetFrom(bay, spot);
     return ahead > -kBehind && ahead < kAhead && std::fabs(beside) < kBeside;
+}
+
+// Whether a truck or a trailer that is LENGTH long can be set down at PLACE without landing on a vehicle or a person at SPOT.
+inline bool isClearOf(const Bay& place, float length, Point spot) {
+    constexpr float kHalfOfOther = 3.5f, kBeside = 3.8f;
+    const auto [ahead, beside] = offsetFrom(place, spot);
+    return std::fabs(ahead) > length / 2 + kHalfOfOther || std::fabs(beside) > kBeside;
 }
 
 namespace pads {

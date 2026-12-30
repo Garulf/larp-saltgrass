@@ -12,6 +12,8 @@ inline std::string assignment(const Contract& contract, const std::vector<Yard>&
     return amount + lowered(freightOf(contract)) + " is waiting at " + nameOf(yards, contract.from) + ", going to " + nameOf(yards, contract.to) + ".";
 }
 
+inline std::string wayIsBlocked(const std::string& yard) { return "Something's in the way at " + yard + ". Move it, and we'll bring the rig out."; }
+
 inline std::string dispatch(Event event, const Haul& haul, const std::vector<Yard>& yards) {
     const std::string to = nameOf(yards, haul.contract().to);
     switch (event) {

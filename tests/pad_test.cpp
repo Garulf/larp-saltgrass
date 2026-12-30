@@ -74,3 +74,11 @@ TEST("what stands in the bay or before it is in the way, what stands beside it i
     CHECK(!blocks(bay, pads::along(bay.at, bay.heading, 0, 9)) && !blocks(bay, pads::along(bay.at, bay.heading, 0, -9)));
     CHECK(!blocks(bay, pads::along(bay.at, bay.heading, 40, 0)) && !blocks(bay, pads::along(bay.at, bay.heading, -20, 0)));
 }
+
+TEST("a truck isn't set down on what stands there, but may stand beside it") {
+    const Bay place{{100, 50}, 0};
+    CHECK(!isClearOf(place, 7, {100, 50}) && !isClearOf(place, 7, {102, 55}));
+    CHECK(isClearOf(place, 7, {100, 58}) && isClearOf(place, 7, {105, 50}));
+    const Bay turned{{100, 50}, 90};
+    CHECK(isClearOf(turned, 7, {100, 55}) && !isClearOf(turned, 7, {95, 50}));
+}

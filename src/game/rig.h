@@ -67,10 +67,22 @@ public:
         if (hasTrailer()) freight_.tend(now);
     }
 
-    // The company's truck stands before the bay with its back to it. FALSE when the game made none.
-    bool lendTruck(const saltgrass::Pad& pad) {
-        constexpr float kAhead = 12;
-        const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, kAhead, 0);
+    // Where the company's truck can stand before the bay with its back to it. None while everything there is taken.
+    std::optional<saltgrass::Point> truckSpot(const saltgrass::Pad& pad, Ped player) const {
+        constexpr float kTruck = 7;
+        for (const float ahead : {12.0f, 15.0f, 18.0f}) {
+            const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, ahead, 0);
+            if (isFree({at, pad.bay.heading}, pad.height, kTruck, player)) return at;
+        }
+        return std::nullopt;
+    }
+    bool isBayFree(const saltgrass::Pad& pad, Ped player) const {
+        constexpr float kTrailer = 14;
+        return isFree(pad.bay, pad.height, kTrailer, player);
+    }
+
+    // FALSE when the game made none.
+    bool lendTruck(const saltgrass::Pad& pad, saltgrass::Point at) {
         Vehicle made;
         if (!spawnVehicle(model::kHauler, {at.x, at.y, pad.height + 1}, pad.bay.heading / kDegrees, &made)) return false;
         truck_ = made;
@@ -117,6 +129,19 @@ private:
     static Vector3 place(Entity one) { return ENTITY::GET_ENTITY_COORDS(one, TRUE); }
     static void letGo(Vehicle one) { ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one)); }
     static void remove(Vehicle one) { ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one)); }
+
+    bool isFree(const saltgrass::Bay& place, float height, float length, Ped player) const {
+        constexpr int kMost = 32;
+        constexpr float kReach = 16;
+        const auto isClear = [&](Entity one) {
+            const Vector3 at = Rig::place(one);
+            return one == trailer_ || saltgrass::isClearOf(place, length, {at.x, at.y});
+        };
+        Entity cars[kMost];
+        const Vector3 middle = {place.at.x, place.at.y, height};
+        const int count = std::clamp(worldGetNear(VH_WORLD_VEHICLES, &middle, kReach, cars, kMost), 0, kMost);
+        return isClear(player) && std::all_of(cars, cars + count, isClear);
+    }
 
     // The model comes with a random body.
     static saltgrass::Scan scan(Vehicle trailer, float ground) {
