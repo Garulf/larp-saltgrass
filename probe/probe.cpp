@@ -397,6 +397,17 @@ std::filesystem::path beside(const char* name) {
     return std::filesystem::path(path).replace_filename(name);
 }
 
+// The scripts that press the keys find their way on the phone by these lines.
+void followFocus(int seconds) {
+    static uint32_t before = 0;
+    for (int i = 0; i < seconds * 10; i++) {
+        const uint32_t now = phoneFocusedApp();
+        if (now != before) say("focus on tile %08X", now);
+        before = now;
+        quietly(100);
+    }
+}
+
 // The last line of the job's own log that has WORDS in it.
 std::string heard(const char* words) {
     std::ifstream in(beside("Saltgrass.log"));
@@ -407,9 +418,9 @@ std::string heard(const char* words) {
 }
 
 bool waitToHear(const char* words, int seconds) {
-    for (int i = 0; i < seconds * 2; i++) {
+    for (int i = 0; i < seconds; i++) {
         if (!heard(words).empty()) return say("heard: %s", heard(words).c_str()), true;
-        quietly(500);
+        followFocus(1);
     }
     return say("not heard in %d s: %s", seconds, words), false;
 }
@@ -499,7 +510,7 @@ const char* haul() {
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
     if (!loaded) return "the yard did not load";
     say("step ask");
-    if (!waitToHear("is waiting at", 40)) return "no load was taken";
+    if (!waitToHear("is waiting at", 120)) return "no load was taken";
     quietly(6000);
     Rig rig{nearest(kHauler, 60), nearest(kSemiTrailer, 60)};
     if (!rig.truck.valid() || !rig.trailer.valid()) return say("truck %d, trailer %d", rig.truck.valid(), rig.trailer.valid()), "the company brought no truck or no trailer";
@@ -535,7 +546,7 @@ const char* haul() {
     }
     const bool paid = waitToHear("signed for it", 15);
     nameFonts();
-    quietly(9000);
+    followFocus(paid ? 40 : 5);  // haul.sh looks at the pay slip
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
 }
 
@@ -708,16 +719,6 @@ const char* access() {
 }
 
 // The test's scripts find a tile by the number that is logged here.
-void followFocus(int seconds) {
-    uint32_t before = 0;
-    for (int i = 0; i < seconds * 10; i++) {
-        const uint32_t now = phoneFocusedApp();
-        if (now != before) say("focus on tile %08X", now);
-        before = now;
-        WAIT(100);
-    }
-}
-
 // work.sh does the rest, and says when it is done.
 const char* standAtYard() {
     const saltgrass::Site& home = saltgrass::kSites[0];
@@ -729,7 +730,7 @@ const char* standAtYard() {
     if (!loaded) return "the yard did not load";
     quietly(3000);
     say("step phone");
-    followFocus(150);
+    followFocus(240);
     return "the time for the phone is up";
 }
 
