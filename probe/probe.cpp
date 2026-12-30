@@ -604,7 +604,7 @@ void removePolice() {
     say("sent away: %d", static_cast<int>(police.size()));
 }
 
-// A police car stands behind the trailer until the job says that the load is found out. Then the police lose the driver.
+// A police car stands before the truck until the job says that the load is found out. Then the police lose the driver.
 void tryPolice(const Rig& rig) {
     const Patrol patrol = learnPatrol();
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
@@ -613,11 +613,15 @@ void tryPolice(const Rig& rig) {
     quietly(3000);
     Vehicle car;
     Ped driver;
-    const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {-6, 4, 0.5f});
-    if (!spawnVehicle(patrol.car, at, ENTITY::GET_ENTITY_HEADING(rig.truck), &car) || !spawnPed(patrol.driver, at, 0, &driver)) return say("the police car could not be made");
+    const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {0, 17, 0.5f});
+    if (!spawnVehicle(patrol.car, at, ENTITY::GET_ENTITY_HEADING(rig.truck) + 3.14f, &car) || !spawnPed(patrol.driver, at, 0, &driver)) return say("the police car could not be made");
     PED::SET_PED_INTO_VEHICLE(driver, car, -1);
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(driver, TRUE);
-    say("a police car stands beside the truck");
+    say("a police car stands before the truck");
+    quietly(1000);
+    const Ped atWheel = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1);
+    say("law vehicle %d, driver there %d, alive %d, sees the player %d, or %d without the first flag, %.0f m off", _UNNAMED::VI_IS_LAW_VEHICLE(car), atWheel == driver, !ENTITY::IS_ENTITY_DEAD(driver),
+        ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(driver, me(), TRUE, FALSE), ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(driver, me(), FALSE, FALSE), apart(placeOf(car), placeOf(me())));
     waitToHear("A police car's watching you", 30);
     const bool found = waitToHear("They ran your plates", 40);
     say("found out %d, wanted level %d", found, PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
