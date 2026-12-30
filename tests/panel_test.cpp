@@ -13,7 +13,7 @@ static const std::vector<Yard> kYards{{"Mangrove Dock", {0, 0}}, {"Heron Road De
 static const Contract kJob{4, 0, 1, 4000, 81234, 600};
 
 static bool says(const Panel& panel, const std::string& words) {
-    return std::any_of(panel.lines.begin(), panel.lines.end(), [&](const std::string& line) { return line.find(words) != std::string::npos; });
+    return std::any_of(panel.lines.begin(), panel.lines.end(), [&](const Line& line) { return (line.text + " " + line.value + " " + line.note).find(words) != std::string::npos; });
 }
 
 TEST("money and miles read as people write them") {
@@ -82,6 +82,10 @@ TEST("the pay slip lists what was taken off and what was added, and leaves out t
     const Panel panel = slipPanel(haul);
     CHECK(says(panel, "Citrus crates") && says(panel, "Damaged cargo -$") && says(panel, "Total $") && says(panel, "Reputation"));
     CHECK(!says(panel, "Late") && !says(panel, "Parking") && !says(panel, "tired"));
+}
+
+TEST("the dispatcher names the load, where it waits and where it goes") {
+    CHECK(assignment(kJob, kYards) == "Dispatch: A load of citrus crates is waiting at Mangrove Dock, going to Heron Road Depot.");
 }
 
 TEST("the dispatcher has a line for everything that happens") {

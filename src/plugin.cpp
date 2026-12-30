@@ -128,7 +128,7 @@ private:
         board_.clear();
         paidAt_ = kNever;
         if (!rig_.drives() && isAtYard() && !rig_.lendTruck(site(nearestYard()).pad)) log("The game made no truck.");
-        const std::string words = "Dispatch: " + std::string(cargoOf(contract).name) + " is waiting at " + nameOf(yards_, contract.from) + ", going to " + nameOf(yards_, contract.to) + ".";
+        const std::string words = assignment(contract, yards_);
         log(words);
         hudSubtitle(words.c_str(), 5000);
         aim();

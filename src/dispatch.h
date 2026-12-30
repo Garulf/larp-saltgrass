@@ -7,6 +7,12 @@
 
 namespace saltgrass {
 
+inline std::string assignment(const Contract& contract, const std::vector<Yard>& yards) {
+    std::string cargo = cargoOf(contract).name;
+    cargo[0] = static_cast<char>(cargo[0] | 0x20);
+    return "Dispatch: A load of " + cargo + " is waiting at " + nameOf(yards, contract.from) + ", going to " + nameOf(yards, contract.to) + ".";
+}
+
 inline std::string dispatch(Event event, const Haul& haul, const std::vector<Yard>& yards) {
     const std::string cargo = cargoOf(haul.contract()).name, to = nameOf(yards, haul.contract().to);
     switch (event) {

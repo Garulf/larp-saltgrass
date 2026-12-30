@@ -11,6 +11,7 @@
 
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
+#include "game/model.h"
 #include "places.h"
 #include "rules/pad.h"
 #include "yards.h"
@@ -18,7 +19,7 @@
 namespace {
 
 HMODULE g_module = nullptr;
-constexpr uint64_t kHauler = 0xA2D98D0BFF75BABBull, kSemiTrailer = 0xFE29572E616C25ADull;
+using model::kHauler, model::kSemiTrailer;
 constexpr float kDegrees = 57.29578f;
 
 template <typename... Args>
@@ -358,18 +359,23 @@ bool waitToHear(const char* words, int seconds) {
     return say("not heard in %d s: %s", seconds, words), false;
 }
 
-Vehicle nearest(uint64_t hash, float radius) {
+Vehicle nearest(uint64_t key, float radius) {
     Entity all[64];
     const Vector3 at = placeOf(me());
     const int count = worldGetNear(VH_WORLD_VEHICLES, &at, radius, all, 64);
     for (int i = 0; i < count; i++)
-        if (static_cast<uint32_t>(ENTITY::GET_ENTITY_MODEL(all[i])) == hash) return all[i];
+        if (model::of(all[i]) == key) return all[i];
     return {};
+}
+
+void nameFonts() {
+    char name[64];
+    float ascent = 0, descent = 0;
+    for (int i = 0; gameAtlasFont(i, name, sizeof(name), &ascent, &descent); i++) say("font %s", name);
 }
 
 // One haul as a player has it. haul.sh presses the keys when the lines that start with "step" ask for it.
 const char* haul() {
-    constexpr uint32_t kHaulerName = 0x5A82F9AE, kTrailerName = 0xCBB2BE0E;
     const saltgrass::Site& home = saltgrass::kSites[0];
     const saltgrass::Point beside = saltgrass::pads::along(home.pad.bay.at, home.pad.bay.heading, 14, 6);
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
@@ -380,7 +386,7 @@ const char* haul() {
     say("step ask");
     if (!waitToHear("is waiting at", 40)) return "no load was taken";
     quietly(6000);
-    Rig rig{nearest(kHaulerName, 60), nearest(kTrailerName, 60)};
+    Rig rig{nearest(kHauler, 60), nearest(kSemiTrailer, 60)};
     if (!rig.truck.valid() || !rig.trailer.valid()) return say("truck %d, trailer %d", rig.truck.valid(), rig.trailer.valid()), "the company brought no truck or no trailer";
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
     VEHICLE::SET_VEHICLE_ENGINE_ON(rig.truck, TRUE, TRUE, FALSE);
@@ -417,6 +423,7 @@ const char* haul() {
     ENTITY::SET_ENTITY_COORDS(rig.trailer, {goal.x, goal.y, goal.z + 0.3f}, FALSE, FALSE, FALSE, TRUE, 0);
     ENTITY::SET_ENTITY_HEADING(rig.trailer, to->pad.bay.heading / kDegrees);
     const bool paid = waitToHear("signed for it", 15);
+    nameFonts();
     quietly(9000);
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
 }

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "coupler.h"
+#include "game/model.h"
 #include "rules/haul.h"
 #include "rules/pad.h"
 #include "sdk/inc/main.h"
@@ -17,7 +18,7 @@ public:
     // Call once in each frame, before anything else is asked.
     void look(Ped player) {
         const Vehicle now = PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE) ? Vehicle(PED::GET_VEHICLE_PED_IS_USING(player, FALSE)) : Vehicle{};
-        drives_ = exists(now) && isTractor(now);
+        drives_ = exists(now) && model::isTractor(model::of(now));
         inVehicle_ = now.valid();
         if (drives_) truck_ = now;
         else if (!exists(truck_)) truck_ = {};  // left behind and tidied away by the game, which is no wreck
@@ -34,7 +35,7 @@ public:
         const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
         for (int i = 0; i < kTries; i++) {
             Vehicle made;
-            if (!spawnVehicle(kSemiTrailer, at, pad.bay.heading / kDegrees, &made)) continue;
+            if (!spawnVehicle(model::kSemiTrailer, at, pad.bay.heading / kDegrees, &made)) continue;
             scriptWait(400);
             const bool upright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
             if (upright && (i == kTries - 1 || bodyOf(made, pad.height) == body)) return trailer_ = made, coupler_ = {}, true;
@@ -48,7 +49,7 @@ public:
         constexpr float kAhead = 12;
         const saltgrass::Point at = saltgrass::pads::along(pad.bay.at, pad.bay.heading, kAhead, 0);
         Vehicle made;
-        if (!spawnVehicle(kHauler, {at.x, at.y, pad.height + 1}, pad.bay.heading / kDegrees, &made)) return false;
+        if (!spawnVehicle(model::kHauler, {at.x, at.y, pad.height + 1}, pad.bay.heading / kDegrees, &made)) return false;
         truck_ = made;
         return true;
     }
@@ -87,13 +88,6 @@ public:
     }
 
 private:
-    static constexpr uint64_t kHauler = 0xA2D98D0BFF75BABBull, kSemiTrailer = 0xFE29572E616C25ADull;
-
-    static bool isTractor(Vehicle one) {
-        constexpr uint32_t kTractors[] = {0x5A82F9AE, 0x21EEE87D, 0x0A90ED5C, 0x809AA4CB};  // joaat of hauler, packer, phantom3, phantom
-        const uint32_t model = static_cast<uint32_t>(ENTITY::GET_ENTITY_MODEL(one));
-        return std::find(std::begin(kTractors), std::end(kTractors), model) != std::end(kTractors);
-    }
     static bool exists(Entity one) { return one.valid() && ENTITY::DOES_ENTITY_EXIST(one); }
     static Vector3 place(Entity one) { return ENTITY::GET_ENTITY_COORDS(one, TRUE); }
     static void letGo(Vehicle one) { ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one)); }
