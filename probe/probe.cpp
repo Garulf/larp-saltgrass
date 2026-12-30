@@ -565,40 +565,41 @@ const char* haul() {
 }
 
 struct Patrol {
-    uint64_t car = 0, driver = 0;  // models
+    Vehicle car;
+    Ped driver;
 };
 
-// The game is asked for police, to learn what they drive and who they are here.
-Patrol learnPatrol() {
-    Patrol patrol;
+// The game is asked for police. Only cars that it sends itself count as theirs, not those that a script makes.
+Patrol callPolice() {
     PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me(), 2);
-    for (int i = 0; i < 200 && !patrol.car; i++) {
-        Entity cars[64];
+    for (int i = 0; i < 200; i++) {
+        Entity cars[96];
         const Vector3 at = placeOf(me());
-        const int count = std::min(worldGetNear(VH_WORLD_VEHICLES, &at, 200, cars, 64), 64);
-        for (int k = 0; k < count && !patrol.car; k++) {
+        const int count = std::clamp(worldGetNear(VH_WORLD_VEHICLES, &at, 200, cars, 96), 0, 96);
+        for (int k = 0; k < count; k++) {
             if (!_UNNAMED::VI_IS_LAW_VEHICLE(cars[k])) continue;
             const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(cars[k], -1);
-            if (driver.valid()) patrol = {model::of(cars[k]), model::of(driver)};
+            if (!driver.valid()) continue;
+            say("police: car %016llX, driver %016llX of faction %d, %.0f m off", static_cast<unsigned long long>(model::of(cars[k])), static_cast<unsigned long long>(model::of(driver)), ENTITY::VI_GET_ENTITY_FACTION(driver), apart(placeOf(cars[k]), at));
+            return {Vehicle(cars[k]), driver};
         }
         WAIT(500);
     }
-    if (!patrol.car) say("no police came");
-    say("police here: car %016llX, driver %016llX", static_cast<unsigned long long>(patrol.car), static_cast<unsigned long long>(patrol.driver));
-    return patrol;
+    say("no police came");
+    return {};
 }
 
 // Those who came for the wanted level would go on with it.
-void removePolice() {
+void sendAwayPolice(const Patrol& except) {
     Entity all[256];
     const Vector3 at = placeOf(me());
-    const int cars = std::min(worldGetNear(VH_WORLD_VEHICLES, &at, 300, all, 256), 256);
+    const int cars = std::clamp(worldGetNear(VH_WORLD_VEHICLES, &at, 300, all, 256), 0, 256);
     std::vector<Entity> police;
     for (int i = 0; i < cars; i++) {
         if (!_UNNAMED::VI_IS_LAW_VEHICLE(all[i])) continue;
-        if (const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(all[i], -1); driver.valid()) police.push_back(driver);
-        if (const Ped mate = VEHICLE::GET_PED_IN_VEHICLE_SEAT(all[i], 0); mate.valid()) police.push_back(mate);
-        police.push_back(all[i]);
+        for (int seat = -1; seat < 3; seat++)
+            if (const Ped one = VEHICLE::GET_PED_IN_VEHICLE_SEAT(all[i], seat); one.valid() && one != except.driver) police.push_back(one);
+        if (all[i] != except.car) police.push_back(all[i]);
     }
     for (Entity one : police) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(one, TRUE, TRUE), ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
     say("sent away: %d", static_cast<int>(police.size()));
@@ -606,28 +607,23 @@ void removePolice() {
 
 // A police car stands before the truck until the job says that the load is found out. Then the police lose the driver.
 void tryPolice(const Rig& rig) {
-    const Patrol patrol = learnPatrol();
+    const Patrol patrol = callPolice();
+    if (!patrol.car.valid()) return PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(patrol.car, TRUE, TRUE), ENTITY::SET_ENTITY_AS_MISSION_ENTITY(patrol.driver, TRUE, TRUE);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(patrol.driver, TRUE);
+    ENTITY::SET_ENTITY_COORDS(patrol.car, ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {0, 17, 0.5f}), FALSE, FALSE, FALSE, TRUE, 0);
+    ENTITY::SET_ENTITY_HEADING(patrol.car, ENTITY::GET_ENTITY_HEADING(rig.truck) + 3.14f);
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
-    removePolice();
-    if (!patrol.car) return;
-    quietly(3000);
-    Vehicle car;
-    Ped driver;
-    const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {0, 17, 0.5f});
-    if (!spawnVehicle(patrol.car, at, ENTITY::GET_ENTITY_HEADING(rig.truck) + 3.14f, &car) || !spawnPed(patrol.driver, at, 0, &driver)) return say("the police car could not be made");
-    PED::SET_PED_INTO_VEHICLE(driver, car, -1);
-    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(driver, TRUE);
-    say("a police car stands before the truck");
+    sendAwayPolice(patrol);
     quietly(1000);
-    const Ped atWheel = VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1);
-    say("law vehicle %d, driver there %d, alive %d, sees the player %d, or %d without the first flag, %.0f m off", _UNNAMED::VI_IS_LAW_VEHICLE(car), atWheel == driver, !ENTITY::IS_ENTITY_DEAD(driver),
-        ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(driver, me(), TRUE, FALSE), ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(driver, me(), FALSE, FALSE), apart(placeOf(car), placeOf(me())));
+    ENTITY::FREEZE_ENTITY_POSITION(patrol.car, TRUE);
+    say("a police car stands before the truck");
+    say("law vehicle %d, driver there %d, sees the player %d, %.0f m off", _UNNAMED::VI_IS_LAW_VEHICLE(patrol.car), VEHICLE::GET_PED_IN_VEHICLE_SEAT(patrol.car, -1) == patrol.driver,
+        ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(patrol.driver, me(), TRUE, FALSE), apart(placeOf(patrol.car), placeOf(me())));
     waitToHear("A police car's watching you", 30);
     const bool found = waitToHear("They ran your plates", 40);
-    say("found out %d, wanted level %d", found, PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
-    for (int i = 0; i < 6; i++) quietly(1000), say("wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
-    remove(car);
-    if (ENTITY::DOES_ENTITY_EXIST(driver)) ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&driver));
+    for (int i = 0; i < 4; i++) quietly(1000), say("found out %d, wanted level %d", found, PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
+    sendAwayPolice({});
     PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
     waitToHear("You're clear", 15);
 }
@@ -655,7 +651,7 @@ const char* arrest() {
     Rig rig;
     if (const char* problem = takeAndHook(rig)) return problem;
     ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
-    learnPatrol();
+    callPolice();
     const bool seized = waitToHear("The police have the load", 120);
     ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);
     return seized ? "the driver was arrested and the load is gone" : "the job saw no arrest";
