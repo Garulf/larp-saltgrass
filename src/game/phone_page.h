@@ -59,18 +59,19 @@ public:
         }
         for (size_t i = 0; i < pages::kRows; i++) {
             const bool isShown = i < view.rows.size();
-            turn(after(pages::Switch::Row0Shown, i), isShown);
-            if (!isShown) continue;
-            const saltgrass::Line& row = view.rows[i];
+            if (isShown || now - changedAt_ > kLeaves) turn(after(pages::Switch::Row0Shown, i), isShown);
+            const saltgrass::Line row = isShown ? view.rows[i] : saltgrass::Line{};
             say(after(pages::Text::Row0, 3 * i), row.text), say(after(pages::Text::Row0, 3 * i + 1), row.value), say(after(pages::Text::Row0, 3 * i + 2), row.note);
         }
-        // Only a change of the index moves the focus, so it goes to 1 and back after each new page.
-        const int focus = now - changedAt_ >= kSettles && now - changedAt_ < kSettles + 0.1 ? 1 : 0;
+        // Only a change of the index moves the focus, so it goes to 1 and back: at once, as a row that goes would take the focus with it,
+        // and again when the new rows are there.
+        const double since = now - changedAt_;
+        const int focus = since < kFlips || (since >= kSettles && since < kSettles + kFlips) ? 1 : 0;
         if (focus != focusNow_) DATABINDING::_DATABINDING_WRITE_DATA_INT(focus_, focus), focusNow_ = focus;
     }
 
 private:
-    static constexpr double kGuard = 0.4, kSettles = 0.3;
+    static constexpr double kGuard = 0.4, kFlips = 0.1, kLeaves = 0.2, kSettles = 0.3;
     static_assert(pages::kRows == saltgrass::Phone::kRows && pages::kRows == std::size(saltgrass::PhoneWords{}.rows));
 
     static saltgrass::PhoneWords words() {
