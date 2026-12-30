@@ -92,7 +92,7 @@ TEST("at the bay the crew can be asked to park, and the haul can still be droppe
     haul.accept(kJob, {{0, 0}, 0}, world);
     world.hooked = true, world.seconds = 1, haul.tick(world);
     const PhoneView view = phone.view(haul, world, {}, kYards, {});
-    CHECK(haul.stage() == Stage::AtBay && fits(view) && view.rows.size() == 2 && view.rows[0].text == "Let the yard crew park it");
+    CHECK(haul.stage() == Stage::AtBay && fits(view) && view.rows.size() == 2 && view.rows[0].text == "Have the crew park it");
     CHECK(phone.press(0, haul, {}, 0) == (Order{Order::Kind::LeaveItToTheCrew, {}}));
     CHECK(!phone.press(1, haul, {}, 0) && phone.view(haul, world, {}, kYards, {}).title == "Drop this haul?");
 }

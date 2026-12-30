@@ -22,7 +22,7 @@ STATES = [
       ("Patio furniture", "$890.50", "Barnacle Lane to Pelican Flats, 2.3 mi"), ("Aquarium glass", "$2,460.10", "Palmetto Stacks to Pelican Flats, 11.1 mi")]),
     ("Hospital scanners", "They ran your plates. Lose them before you go to the yard.",
      [("From", "Barnacle Lane"), ("To", "Pelican Flats"), ("Pay", "$2,812.34"), ("Cargo", "100%"), ("Time", "12:05 late"), ("Police", "Suspicious"), ("You", "Getting tired")],
-     [("Let the yard crew park it", "", "No money for parking"), ("Drop this haul", "", "Asks once more")]),
+     [("Have the crew park it", "", "No money for parking"), ("Drop this haul", "", "Asks once more")]),
     ("Storm shutters", "How much do you take? Less weight burns less fuel.",
      [("From", "Palmetto Stacks"), ("To", "Pelican Flats"), ("Way", "11.1 mi")],
      [("Full load", "$2,812.34", "17 tons"), ("Three quarters", "$2,320.18", "12 tons"), ("Half a load", "$1,828.02", "8 tons"), ("Half of two loads", "", "Pick what goes behind")]),

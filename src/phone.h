@@ -76,7 +76,7 @@ private:
     PhoneView hauling(const Haul& haul, const World& world, const std::vector<Yard>& yards) const {
         const Contract& job = haul.contract();
         PhoneView view{freightOf(job), message_.empty() ? nextStep(haul, yards) : message_, {}, {{"Drop this haul", {}, "Asks once more"}}};
-        if (crewCanPark(haul)) view.rows.insert(view.rows.begin(), {"Let the yard crew park it", {}, "No money for parking"});
+        if (crewCanPark(haul)) view.rows.insert(view.rows.begin(), {"Have the crew park it", {}, "No money for parking"});
         view.facts = {{"From", nameOf(yards, job.from), {}}, {"To", nameOf(yards, job.to), {}}, {"Pay", dollars(job.payCents), {}},
                       {"Cargo", std::to_string(haul.condition()) + "%", {}}, {"Time", clock(haul.secondsLeft(world)), {}}};
         if (cargoOf(job).illegal) view.facts.push_back({"Police", suspicion(haul), {}});
