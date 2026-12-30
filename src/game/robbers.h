@@ -25,6 +25,8 @@ public:
         if (!spawnVehicle(names::name64("contender"), road, start->heading / kDegrees, &car_)) return false;
         for (int seat = -1; seat < kPeople - 1; seat++) board(seat, road);
         if (people_.empty()) return leave(), false;
+        for (const Ped one : people_)
+            for (const Ped mate : people_) ENTITY::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP(one, FALSE, PED::GET_PED_RELATIONSHIP_GROUP_HASH(mate));
         VEHICLE::SET_VEHICLE_ENGINE_ON(car_, TRUE, TRUE, FALSE);
         VEHICLE::SET_VEHICLE_FORWARD_SPEED(car_, ENTITY::GET_ENTITY_SPEED(truck) + 3, FALSE);
         nextOrders_ = 0;
@@ -88,16 +90,21 @@ private:
         constexpr float kRange = 120, kRuns = 2;
         constexpr int kHundredPercent = 100, kPatience = 20000, kPullsOut = 8, kPassenger = 0;
         constexpr Hash kFullAuto = static_cast<Hash>(0xC6EE6B4C);
-        const Vector3 rearWheels = {0, -2, 0.5f};
         switch (what) {
-        case saltgrass::Attack::Truck: TASK::TASK_DRIVE_BY(one, Entity{}, truck, rearWheels, kRange, kHundredPercent, FALSE, kFullAuto); break;
+        case saltgrass::Attack::Truck: TASK::TASK_DRIVE_BY(one, Entity{}, truck, rearWheels(one, truck), kRange, kHundredPercent, FALSE, kFullAuto); break;
         case saltgrass::Attack::FromTheCar:
             if (!isGettingIn(one)) TASK::TASK_ENTER_VEHICLE(one, car_, kPatience, wheelIsManned ? kPassenger : kWheel, kRuns, kPullsOut);
             break;
         case saltgrass::Attack::Driver:
-            if (!PED::IS_PED_IN_COMBAT(one, player)) TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
+            if (!PED::IS_PED_IN_COMBAT(one, player)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE), TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
             break;
         }
+    }
+
+    // On the side of the truck that the robber is on, at the height of the wheels.
+    static Vector3 rearWheels(Ped one, Vehicle truck) {
+        const float side = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(truck, ENTITY::GET_ENTITY_COORDS(one, TRUE)).x;
+        return {side < 0 ? -1.1f : 1.1f, -2.4f, -0.7f};
     }
 
     static bool isGettingIn(Ped one) {
@@ -116,6 +123,7 @@ private:
         PED::SET_PED_ACCURACY(one, 25);
         for (const int can : {kUsesCars, kShootsFromCars, kLeavesCars, kAlwaysFights}) PED::SET_PED_COMBAT_ATTRIBUTES(one, can, TRUE);
         PED::SET_PED_KEEP_TASK(one, TRUE);
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(one, TRUE);  // or a stray shot turns them on each other
         people_.push_back(one);
     }
 

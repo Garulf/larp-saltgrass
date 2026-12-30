@@ -63,7 +63,7 @@ public:
         held_.clear(), step_ = Step::Done;
     }
 
-private:
+protected:
     enum class Step { Front, CutFront, Behind, CutBehind, Done };
     static constexpr float kUncut = -50;
     struct Piece {
