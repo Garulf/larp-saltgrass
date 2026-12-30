@@ -877,6 +877,13 @@ void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
         VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burstOf(rig.truck), VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
 }
 
+// Keeps the film on the truck once the driver is out of it. Call in each frame.
+void lookAt(Vehicle truck) {
+    if (PED::IS_PED_IN_ANY_VEHICLE(me(), FALSE, FALSE, FALSE)) return;
+    const Vector3 from = placeOf(me()), to = placeOf(truck);
+    CAM::VI_SET_GAMEPLAY_CAM_RELATIVE_HEADING_AND_PITCH(std::remainder(std::atan2(from.x - to.x, to.y - from.y) - ENTITY::GET_ENTITY_HEADING(me()), 6.2831853f), -0.1f);
+}
+
 // Lets them attack for a second and tells what each robber did in it.
 void watchRobbers(Robbers& robbers, const Rig& rig, bool isHealed = true) {
     static saltgrass::Random random(GetTickCount64());
@@ -884,6 +891,7 @@ void watchRobbers(Robbers& robbers, const Rig& rig, bool isHealed = true) {
     int harm = 0;
     const int full = ENTITY::GET_ENTITY_HEALTH(me());
     for (const auto until = GetTickCount64() + 1000; GetTickCount64() < until; quietly(1)) {
+        lookAt(rig.truck);
         robbers.attack(rig.trailer, me(), false, random, MISC::GET_GAME_TIMER() / 1000.0);
         for (size_t i = 0; i < shots.size(); i++) shots[i] += PED::IS_PED_SHOOTING(robbers.people()[i]) != FALSE;
         if (const int health = ENTITY::GET_ENTITY_HEALTH(me()); isHealed && health < full) harm += full - health, ENTITY::SET_ENTITY_HEALTH(me(), full, Entity{}, FALSE, FALSE);
