@@ -33,7 +33,7 @@ public:
         return true;
     }
 
-    void attack(Vehicle truck, Ped player, double now) {
+    void attack(Vehicle truck, Vehicle trailer, Ped player, double now) {
         constexpr double kStep = 4;
         constexpr float kRolls = 4;
         if (now < nextOrders_ && nextOrders_ - now <= kStep) return;
@@ -45,7 +45,7 @@ public:
             if (!fights(one)) continue;
             const saltgrass::Robber robber = {isInCar(one), isAtWheel(one), awayFrom(player, one)};
             const saltgrass::Attack next = saltgrass::attackOf(robber, truckRolls, carDrives, wheelIsManned);
-            order(one, next, truck, player, wheelIsManned);
+            order(one, next, truck, trailer, player, wheelIsManned);
             wheelIsManned |= next == saltgrass::Attack::FromTheCar;
         }
     }
@@ -86,12 +86,17 @@ private:
         return std::hypot(from.x - to.x, from.y - to.y, from.z - to.z);
     }
 
-    void order(Ped one, saltgrass::Attack what, Vehicle truck, Ped player, bool wheelIsManned) {
-        constexpr float kRange = 120, kRuns = 2;
+    void order(Ped one, saltgrass::Attack what, Vehicle truck, Vehicle trailer, Ped player, bool wheelIsManned) {
+        constexpr float kRange = 120, kRuns = 2, kWheelHeight = -0.7f;
         constexpr int kHundredPercent = 100, kPatience = 20000, kPullsOut = 8, kPassenger = 0;
         constexpr Hash kFullAuto = static_cast<Hash>(0xC6EE6B4C);
         switch (what) {
-        case saltgrass::Attack::Truck: TASK::TASK_DRIVE_BY(one, Entity{}, truck, rearWheels(one, truck), kRange, kHundredPercent, FALSE, kFullAuto); break;
+        case saltgrass::Attack::Truck: {
+            const Vector3 from = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(truck, ENTITY::GET_ENTITY_COORDS(one, TRUE));
+            const saltgrass::Wheels wheels = saltgrass::wheelsInSight(from.x, from.y, exists(trailer));
+            TASK::TASK_DRIVE_BY(one, Entity{}, wheels.ofTrailer ? trailer : truck, {wheels.across, wheels.along, kWheelHeight}, kRange, kHundredPercent, FALSE, kFullAuto);
+            break;
+        }
         case saltgrass::Attack::FromTheCar:
             if (!isGettingIn(one)) TASK::TASK_ENTER_VEHICLE(one, car_, kPatience, wheelIsManned ? kPassenger : kWheel, kRuns, kPullsOut);
             break;
@@ -99,12 +104,6 @@ private:
             if (!PED::IS_PED_IN_COMBAT(one, player)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE), TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
             break;
         }
-    }
-
-    // On the side of the truck that the robber is on, at the height of the wheels.
-    static Vector3 rearWheels(Ped one, Vehicle truck) {
-        const float side = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(truck, ENTITY::GET_ENTITY_COORDS(one, TRUE)).x;
-        return {side < 0 ? -1.1f : 1.1f, -2.4f, -0.7f};
     }
 
     static bool isGettingIn(Ped one) {

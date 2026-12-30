@@ -788,10 +788,14 @@ const char* watchPhone() {
 
 void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
     const auto scene = robbers.look(me());
-    int burst = 0;
-    for (int wheel = 0; wheel < 10; wheel++) burst += VEHICLE::IS_VEHICLE_TYRE_BURST(rig.truck, wheel, FALSE) != FALSE;
+    const auto burstOf = [](Vehicle one) {
+        int burst = 0;
+        for (int wheel = 0; wheel < 10; wheel++) burst += VEHICLE::IS_VEHICLE_TYRE_BURST(one, wheel, FALSE) != FALSE;
+        return burst;
+    };
+    say("  the trailer: body %.2f, tyres burst %d, can burst %d, the truck's %d", VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.trailer), burstOf(rig.trailer), VEHICLE::GET_VEHICLE_TYRES_CAN_BURST(rig.trailer), VEHICLE::GET_VEHICLE_TYRES_CAN_BURST(rig.truck));
     say("%s: robbers %d, %.0f m off, truck %.1f m/s, body %.2f, engine %.2f, tyres burst %d, drives %d, driver's health %d", when, scene.robbers, scene.away, ENTITY::GET_ENTITY_SPEED(rig.truck),
-        VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burst, VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
+        VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck), VEHICLE::GET_VEHICLE_ENGINE_HEALTH(rig.truck), burstOf(rig.truck), VEHICLE::IS_VEHICLE_DRIVEABLE(rig.truck, FALSE, FALSE), ENTITY::GET_ENTITY_HEALTH(me()));
 }
 
 // Waits a second and tells what each robber did in it.
@@ -882,9 +886,9 @@ const char* risk() {
             static_cast<unsigned>(PED::GET_PED_RELATIONSHIP_GROUP_HASH(me())), static_cast<unsigned>(PED::GET_RELATIONSHIP_BETWEEN_PEDS(a, b)), static_cast<unsigned>(PED::GET_RELATIONSHIP_BETWEEN_PEDS(a, me())));
     }
     ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);  // what they do to the driver is counted, and healed in the same frame
-    for (int i = 0; came && i < 40; i++) robbers.attack(rig.truck, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("driving", robbers, rig), watchRobbers(robbers);
+    for (int i = 0; came && i < 40; i++) robbers.attack(rig.truck, rig.trailer, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("driving", robbers, rig), watchRobbers(robbers);
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
-    for (int i = 0; came && i < 35; i++) robbers.attack(rig.truck, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("standing", robbers, rig), watchRobbers(robbers);
+    for (int i = 0; came && i < 35; i++) robbers.attack(rig.truck, rig.trailer, me(), MISC::GET_GAME_TIMER() / 1000.0), tellRobbers("standing", robbers, rig), watchRobbers(robbers);
     robbers.leave();
     ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
     for (int i = 0; i < 8; i++) quietly(1000);

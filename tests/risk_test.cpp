@@ -101,3 +101,10 @@ TEST("a robber left behind takes the car again, while it drives") {
     CHECK(attackOf({true, false, 60}, true, true, false) == Attack::FromTheCar);
     CHECK(attackOf({true, true, 200}, true, true, true) == Attack::Driver);
 }
+
+TEST("from behind the trailer's wheels are shot at, from beside the truck's") {
+    CHECK(wheelsInSight(3, -20, true).ofTrailer);
+    CHECK(!wheelsInSight(3, -20, false).ofTrailer);
+    CHECK(!wheelsInSight(-3, -2, true).ofTrailer);
+    CHECK(wheelsInSight(-3, -2, true).across < 0 && wheelsInSight(3, -2, true).across > 0);
+}

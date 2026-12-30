@@ -38,6 +38,18 @@ constexpr Attack attackOf(const Robber& robber, bool truckRolls, bool carDrives,
     return !robber.inCar && robber.away > kLeftBehind ? Attack::FromTheCar : Attack::Driver;
 }
 
+struct Wheels {
+    bool ofTrailer = false;
+    float across = 0, along = 0;  // from the middle of the truck or the trailer
+};
+
+// The rear wheels that a robber can see, ACROSS and ALONG the truck from its middle. From behind, the trailer covers those of the truck.
+constexpr Wheels wheelsInSight(float across, float along, bool hasTrailer) {
+    constexpr float kBeside = -6, kHalfWidth = 1.1f, kTruckAxle = -2.4f, kTrailerAxle = -4.8f;
+    const bool ofTrailer = hasTrailer && along < kBeside;
+    return {ofTrailer, across < 0 ? -kHalfWidth : kHalfWidth, ofTrailer ? kTrailerAxle : kTruckAxle};
+}
+
 // Robbers are after the driver's life and the truck. They stop when they can't any more, or when they have lost sight of the driver for a while.
 class HoldUp {
 public:
