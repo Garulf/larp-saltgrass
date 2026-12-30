@@ -34,6 +34,8 @@ public:
         const Vector3 at = place(truck_);
         return distance({at.x, at.y}, yard) < kNear;
     }
+    Vehicle truck() const { return truck_; }
+    Vehicle trailer() const { return trailer_; }
     bool hasTrailer() const { return exists(trailer_); }
     float speed() const { return exists(truck_) ? ENTITY::GET_ENTITY_SPEED(truck_) : 0; }
 

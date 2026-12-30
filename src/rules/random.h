@@ -14,6 +14,7 @@ public:
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
         return z ^ (z >> 31);
     }
+    bool chance(double part) { return static_cast<double>(next() >> 11) * 0x1p-53 < part; }
     size_t below(size_t count) { return count ? static_cast<size_t>(next() % count) : 0; }
 
 private:

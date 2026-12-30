@@ -45,13 +45,14 @@ inline const std::string& nameOf(const std::vector<Yard>& yards, int yard) { ret
 inline Panel boardPanel(const std::vector<Contract>& board, const std::vector<Yard>& yards, int chosen) {
     Panel panel{"Saltgrass Freight", {}, board.empty() ? -1 : chosen};
     for (const Contract& c : board)
-        panel.lines.push_back({cargoOf(c).name, dollars(c.payCents), nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres)});
+        panel.lines.push_back({cargoOf(c).name, dollars(c.payCents), nameOf(yards, c.from) + " to " + nameOf(yards, c.to) + ", " + miles(c.metres) + (cargoOf(c).illegal ? ", no papers" : isLong(c) ? ", long haul" : "")});
     if (board.empty()) panel.lines.push_back({"No loads around here. Try another yard.", {}, {}});
     return panel;
 }
 
 inline std::string nextStep(const Haul& haul, const std::vector<Yard>& yards) {
     const std::string& to = nameOf(yards, haul.contract().to);
+    if (haul.isHunted()) return "Lose the police before you go to " + to + ".";
     switch (haul.stage()) {
         case Stage::Board: return "Pick a load.";
         case Stage::ToYard: return "Hook up at " + nameOf(yards, haul.contract().from) + ".";
@@ -64,11 +65,16 @@ inline std::string nextStep(const Haul& haul, const std::vector<Yard>& yards) {
     return {};
 }
 
+inline std::string suspicion(const Haul& haul) {
+    return haul.isHunted() ? "After you" : haul.suspicion() >= 50 ? "Suspicious" : haul.suspicion() > 0 ? "Looking" : "Calm";
+}
+
 inline Panel haulPanel(const Haul& haul, const World& world, const std::vector<Yard>& yards) {
     Panel panel{cargoOf(haul.contract()).name, {{nextStep(haul, yards), {}, {}}}};
     if (!haul.running()) return panel;
     panel.lines.push_back({"Cargo", std::to_string(haul.condition()) + "%", {}});
     panel.lines.push_back({"Time", clock(haul.secondsLeft(world)), {}});
+    if (cargoOf(haul.contract()).illegal) panel.lines.push_back({"Police", suspicion(haul), {}});
     if (haul.rest() == Rest::State::Tired) panel.lines.push_back({"You're getting tired", {}, "Sleep soon to keep full pay."});
     if (haul.rest() == Rest::State::WornOut) panel.lines.push_back({"You're worn out", {}, "Sleep before the next load."});
     return panel;
@@ -85,6 +91,7 @@ inline Panel slipPanel(const Haul& haul) {
     line("Damaged cargo", slip.condition);
     line("Late", slip.lateness);
     line("Driving tired", slip.tiredness);
+    line(slip.robbery < 0 ? "Robbed" : "Danger money", slip.robbery);
     line("Parking", slip.parking);
     panel.lines.push_back({"Total", dollars(slip.total()), {}});
     panel.lines.push_back({"Reputation", (slip.reputation >= 0 ? "+" : "") + std::to_string(slip.reputation), {}});

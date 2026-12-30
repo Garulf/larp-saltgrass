@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -6,6 +7,7 @@
 #include "condition.h"
 #include "contract.h"
 #include "fuel.h"
+#include "heat.h"
 #include "parking.h"
 #include "pay.h"
 #include "rest.h"
@@ -18,10 +20,12 @@ struct World {
     Point trailer;
     float trailerHeading = 0, trailerDamage = 0, speed = 0;
     bool hooked = false, trailerExists = true, truckWorks = true;
+    bool policeSee = false, arrested = false;  // an arrest, or the hospital
+    int wanted = 0;
 };
 
 enum class Stage { Board, ToYard, Hooked, Loose, AtBay, Paid, Failed };
-enum class Event { TrailerHooked, TrailerLoose, TrailerLost, TruckLost, ReachedBay, GettingTired, WornOut, Delivered, GaveUp };
+enum class Event { TrailerHooked, TrailerLoose, TrailerLost, TruckLost, ReachedBay, GettingTired, WornOut, Delivered, GaveUp, Rumbled, PoliceLost, Seized, Ambushed, RobbersGone, Robbed };
 
 class Haul {
 public:
@@ -36,7 +40,14 @@ public:
         return true;
     }
     void giveUp() { if (running()) become(Stage::Failed, Event::GaveUp); }
-    void skipParking(const World& world) { if (stage_ == Stage::AtBay) deliver(world, std::nullopt); }
+    void skipParking(const World& world) { if (stage_ == Stage::AtBay && !isHunted()) deliver(world, std::nullopt); }
+
+    // Robbers have come, and later how it ended.
+    void ambush() { events_.push_back(Event::Ambushed); }
+    void ambushed(Ambush how) {
+        ambush_ = how;
+        if (how != Ambush::None) events_.push_back(how == Ambush::Robbed ? Event::Robbed : Event::RobbersGone);
+    }
 
     void tick(const World& world) {
         if (running()) advance(world);
@@ -49,6 +60,8 @@ public:
     const PaySlip& slip() const { return slip_; }
     int condition() const { return condition_.percent(); }
     Rest::State rest() const { return rest_.state(); }
+    int suspicion() const { return heat_.percent(); }
+    bool isHunted() const { return running() && cargoOf(contract_).illegal && last_.wanted > 0; }  // nobody signs for a load with the police behind it
     float metresHauled() const { return metres_; }
     double secondsLeft(const World& world) const { return contract_.seconds - (world.seconds - startedAt_); }
 
@@ -70,8 +83,18 @@ private:
         if (stage_ == Stage::ToYard) become(Stage::Hooked, Event::TrailerHooked);
         else travel(world);
         condition_.trailerDamage(world.trailerDamage);
+        if (cargoOf(contract_).illegal) dodgePolice(world);
+        if (!running()) return;
         if (stage_ != Stage::AtBay) watchHook(world);
         watchBay(world);
+    }
+
+    void dodgePolice(const World& world) {
+        if (world.arrested) return become(Stage::Failed, Event::Seized);
+        const bool wasBlown = heat_.isBlown();
+        if (last_.wanted > 0 && world.wanted == 0) heat_ = {}, events_.push_back(Event::PoliceLost);
+        else heat_.watch(std::clamp(world.seconds - last_.seconds, 0.0, kLongestStep), {world.policeSee, world.speed, world.trailerDamage});
+        if (heat_.isBlown() && !wasBlown && world.wanted == 0) events_.push_back(Event::Rumbled);
     }
 
     void growTired(const World& world) {
@@ -105,14 +128,15 @@ private:
             stage_ = Stage::Hooked;
             return;
         }
-        const std::optional<int> score = judge(bay_, world.trailer, world.trailerHeading, world.speed);
+        const bool isHunted = cargoOf(contract_).illegal && world.wanted > 0;
+        const std::optional<int> score = isHunted ? std::nullopt : judge(bay_, world.trailer, world.trailerHeading, world.speed);
         if (!score) standingSince_.reset();
         else if (!standingSince_) standingSince_ = world.seconds;
         else if (world.seconds - *standingSince_ >= kStandFor) deliver(world, score);
     }
 
     void deliver(const World& world, std::optional<int> parking) {
-        slip_ = settle(contract_, {condition(), world.seconds - startedAt_, rest(), parking});
+        slip_ = settle(contract_, {condition(), world.seconds - startedAt_, rest(), parking, ambush_});
         become(Stage::Paid, Event::Delivered);
     }
 
@@ -126,6 +150,8 @@ private:
     std::optional<double> standingSince_;
     Condition condition_{0};
     Rest rest_;
+    Heat heat_;
+    Ambush ambush_ = Ambush::None;
     PaySlip slip_;
     float metres_ = 0, litres_ = 0;
     std::vector<Event> events_;

@@ -54,6 +54,7 @@ private:
         PhoneView view{cargoOf(job).name, nextStep(haul, yards), {}, {{"Drop this haul", {}, "Asks once more"}}};
         view.facts = {{"From", nameOf(yards, job.from), {}}, {"To", nameOf(yards, job.to), {}}, {"Pay", dollars(job.payCents), {}},
                       {"Cargo", std::to_string(haul.condition()) + "%", {}}, {"Time", clock(haul.secondsLeft(world)), {}}};
+    if (cargoOf(job).illegal) view.facts.push_back({"Police", suspicion(haul), {}});
         if (haul.rest() != Rest::State::Fresh) view.facts.push_back({"You", haul.rest() == Rest::State::Tired ? "Getting tired" : "Worn out", {}});
         return view;
     }

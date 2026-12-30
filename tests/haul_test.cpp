@@ -8,7 +8,11 @@ using namespace saltgrass;
 
 namespace {
 
+int shadyCargo() {
+    return static_cast<int>(std::find_if(std::begin(kCargo), std::end(kCargo), [](const Cargo& cargo) { return cargo.illegal; }) - std::begin(kCargo));
+}
 const Contract kJob{0, 0, 1, 4000, 60000, 600};
+const Contract kShady{shadyCargo(), 0, 1, 4000, 90000, 600};
 const Bay kBay{{4000, 0}, 270};  // a trailer that came along +x stands straight in it
 
 struct Drive {
@@ -22,8 +26,8 @@ struct Drive {
         haul.tick(world);
         for (const Event e : haul.takeEvents()) events.push_back(e);
     }
-    void hookUp() {
-        haul.accept(kJob, kBay, world);
+    void hookUp(const Contract& contract = kJob) {
+        haul.accept(contract, kBay, world);
         world.hooked = true;
         tick();
     }
@@ -146,4 +150,45 @@ TEST("sleeping on the way makes a tired driver fresh") {
     CHECK(d.heard(Event::GettingTired));
     d.world.gameMinutes += 480, d.tick();
     CHECK(d.haul.rest() == Rest::State::Fresh);
+}
+
+TEST("police who watch an illegal load get wise to it, and nobody signs until they are lost") {
+    Drive d;
+    d.hookUp(kShady);
+    d.world.policeSee = true, d.driveTo(2000);
+    CHECK(std::count(d.events.begin(), d.events.end(), Event::Rumbled) == 1);
+    d.world.wanted = 2, d.world.policeSee = false, d.driveTo(4000), d.stand(5);
+    CHECK(d.haul.stage() == Stage::AtBay && d.haul.isHunted());
+    d.haul.skipParking(d.world);
+    CHECK(d.haul.stage() == Stage::AtBay);
+    d.world.wanted = 0, d.tick();
+    CHECK(d.heard(Event::PoliceLost) && !d.haul.isHunted());
+    d.stand(3);
+    CHECK(d.haul.stage() == Stage::Paid);
+}
+
+TEST("an arrest ends an illegal haul, and leaves an honest one alone") {
+    for (const Contract& contract : {kShady, kJob}) {
+        Drive d;
+        d.hookUp(contract), d.driveTo(500);
+        d.world.wanted = 2, d.world.arrested = true, d.tick();
+        CHECK((d.haul.stage() == Stage::Failed && d.heard(Event::Seized)) == (contract == kShady));
+    }
+}
+
+TEST("police don't mind an honest load") {
+    Drive d;
+    d.hookUp(), d.world.policeSee = true, d.driveTo(3900);
+    CHECK(!d.heard(Event::Rumbled) && d.haul.suspicion() == 0);
+}
+
+TEST("a robbed load pays less, and one that was defended pays more") {
+    int paid[3];
+    for (const Ambush how : {Ambush::None, Ambush::Robbed, Ambush::HeldOff}) {
+        Drive d;
+        d.hookUp(), d.driveTo(2000), d.haul.ambushed(how), d.driveTo(3970), d.haul.skipParking(d.world);
+        paid[static_cast<int>(how)] = d.haul.slip().total();
+    }
+    CHECK(paid[static_cast<int>(Ambush::Robbed)] < paid[static_cast<int>(Ambush::None)]);
+    CHECK(paid[static_cast<int>(Ambush::HeldOff)] > paid[static_cast<int>(Ambush::None)]);
 }

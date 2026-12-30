@@ -40,8 +40,35 @@ TEST("reputation opens every load in the end") {
 }
 
 TEST("longer and more fragile pays more") {
-    CHECK(basePay(8000, 0) > basePay(4000, 0));
-    CHECK(basePay(4000, 3) > basePay(4000, 0));
+    const Cargo plain{"Plain", Body::Container, 0, 10, 0}, glass{"Glass", Body::Container, 3, 10, 0};
+    CHECK(basePay(8000, plain) > basePay(4000, plain));
+    CHECK(basePay(4000, glass) > basePay(4000, plain));
+}
+
+TEST("a long haul and an illegal one pay more than their way alone") {
+    const Cargo plain{"Plain", Body::Container, 0, 10, 0}, shady{"Shady", Body::Container, 0, 10, 0, 0, true};
+    const auto perMetre = [&](float metres) { return static_cast<double>(basePay(metres + 1000, plain) - basePay(metres, plain)); };
+    CHECK(perMetre(kLongHaul + 1) > 1.2 * perMetre(kLongHaul / 2));
+    CHECK(basePay(5000, shady) > 1.5 * basePay(5000, plain));
+}
+
+TEST("a long haul is on the board whenever one starts nearby") {
+    for (uint64_t seed = 0; seed < 200; seed++) {
+        const auto all = board(seed, 0);
+        CHECK(std::any_of(all.begin(), all.end(), [](const Contract& c) { return isLong(c); }));
+    }
+}
+
+TEST("one illegal haul at most, now and then by day and always at night") {
+    int byDay = 0;
+    for (uint64_t seed = 0; seed < 300; seed++) {
+        Random day(seed), night(seed);
+        const auto shady = [](const std::vector<Contract>& all) { return std::count_if(all.begin(), all.end(), [](const Contract& c) { return cargoOf(c).illegal; }); };
+        const auto sunny = shady(offers(kYards, {10, 10}, 0, day)), dark = shady(offers(kYards, {10, 10}, 0, night, {INFINITY, true, true}));
+        CHECK(sunny <= 1 && dark == 1);
+        byDay += static_cast<int>(sunny);
+    }
+    CHECK(byDay > 60 && byDay < 150);
 }
 
 TEST("no yards, one yard, or only close ones give an empty board") {
@@ -74,10 +101,17 @@ TEST("a driver in a yard sees that yard's loads, one on the road sees the neares
     }
 }
 
+TEST("a driver who wants none sees no illegal hauls") {
+    for (uint64_t seed = 0; seed < 50; seed++) {
+        Random random(seed);
+        for (const Contract& c : offers(kYards, {10, 10}, 500, random, {INFINITY, false, true})) CHECK(!cargoOf(c).illegal);
+    }
+}
+
 TEST("no haul is longer than the driver wants") {
     const std::vector<Yard> yards{{"A", {0, 0}}, {"B", {2000, 0}}, {"C", {9000, 0}}};
     Random random(1);
-    const auto board = offers(yards, {500, 0}, 0, random, 3000);
+    const auto board = offers(yards, {500, 0}, 0, random, {3000});
     CHECK(!board.empty());
     for (const Contract& c : board) CHECK(c.metres <= 3000);
 }

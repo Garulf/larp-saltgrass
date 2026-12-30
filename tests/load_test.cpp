@@ -26,7 +26,7 @@ TEST("every cargo has a load on the trailer that carries it, and none on another
         CHECK(!loadOf(contract, isFlat ? Built::Frame : Built::Deck) && !loadOf(contract, Built::Box));
         if (isFlat) decks.insert(*loadOf(contract, Built::Deck));
     }
-    CHECK(decks.size() == 4);
+    CHECK(decks.size() == 5);
 }
 
 TEST("the same contract always brings the same container") {

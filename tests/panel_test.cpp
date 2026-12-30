@@ -91,6 +91,6 @@ TEST("the dispatcher names the load, where it waits and where it goes") {
 TEST("the dispatcher has a line for everything that happens") {
     Haul haul;
     haul.accept(kJob, {{4000, 0}, 270}, {});
-    for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp})
+    for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp, Event::Rumbled, Event::PoliceLost, Event::Seized, Event::Ambushed, Event::RobbersGone, Event::Robbed})
         CHECK(dispatch(e, haul, kYards).starts_with("Dispatch: "));
 }

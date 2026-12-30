@@ -12,6 +12,7 @@ struct Cargo {
     float tonnes;
     int rank;  // the driver's rank that opens it
     uint32_t load = 0;  // the game's own set of props for a flatbed; 0 comes in a container
+    bool illegal = false;
 };
 
 inline constexpr Cargo kCargo[] = {
@@ -26,6 +27,10 @@ inline constexpr Cargo kCargo[] = {
     {"Stage lighting", Body::Container, 3, 9, 2},
     {"Boat engines", Body::Flatbed, 2, 18, 3, 0xEFBB3A5C},
     {"Hospital scanners", Body::Container, 3, 7, 3},
+    {"Untaxed cigarettes", Body::Container, 0, 10, 0, 0, true},
+    {"Moonshine", Body::Container, 2, 14, 0, 0, true},
+    {"Stripped car parts", Body::Flatbed, 0, 12, 1, 0x7D42D569, true},
+    {"Unmarked crates", Body::Flatbed, 1, 16, 2, 0xEDCD3328, true},
 };
 
 inline constexpr int kReputationPerRank = 100;
