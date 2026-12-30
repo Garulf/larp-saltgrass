@@ -12,7 +12,6 @@
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 #include "game/model.h"
-#include "name64.h"
 #include "candidates.h"
 #include "places.h"
 #include "rules/pad.h"
@@ -475,8 +474,9 @@ const char* haul() {
 }
 
 // The heights of a trailer's upper side above its origin, along its middle and its sides: 0 where a ray meets the ground.
-void tellDeck(Vehicle trailer, float ground) {
+int tellDeck(Vehicle trailer, float ground) {
     const float base = placeOf(trailer).z;
+    int met = 0;
     for (const float across : {0.0f, 0.5f, 1.0f}) {
         std::string row;
         for (float along = -7; along <= 7; along++) {
@@ -484,20 +484,50 @@ void tellDeck(Vehicle trailer, float ground) {
             top.z = ground + 8, below.z = ground - 1;
             VhRayHit hit = {};
             const bool isDeck = raycast(&top, &below, VH_RAY_ALL, me(), 0, &hit) > 0 && hit.pos.z > ground + 0.3f;
+            met += isDeck;
             char cell[16];
             std::snprintf(cell, sizeof(cell), " %.2f", isDeck ? hit.pos.z - base : 0.0f);
             row += cell;
         }
         say("deck %.1f across, from -7 to 7:%s", across, row.c_str());
     }
+    return met;
+}
+
+// Loads as the game itself puts them on its trailers: sets of props with their straps.
+struct GameLoad {
+    Hash set;
+    const char* what;
+};
+constexpr GameLoad kDeckLoads[] = {
+    {0x37124911, "roof tiles"}, {0xEDCD3328, "wooden crates"}, {0x7D42D569, "pallets of boxes"}, {0x8E6F77C2, "plywood"}, {0x6DF97B61, "concrete pipes"},
+    {0x62729C75, "cable spools"}, {0xEFBB3A5C, "boxes"}, {0x2B8FB20C, "roof tiles and cement"}, {0x7D62A37F, "pipes and boxes"}, {0xC7576875, "tyres"},
+};
+constexpr GameLoad kFrameLoads[] = {
+    {0x24C9D66D, "container"}, {0x3D628E57, "container Bilgeco"}, {0xB7DE7B59, "container Jetsam"}, {0x1302B19C, "container Navitrak"}, {0x84E5209F, "container 01d"},
+};
+
+int setsOn(Vehicle one) { return static_cast<int>(POPULATION::VI_GET_NUM_VEHICLE_PROP_SETS(one)); }
+
+void clearSets(Vehicle one) {
+    for (int i = setsOn(one) - 1; i >= 0; i--) {
+        const Entity set = PROPSET::_GET_VEHICLE_PROP_SET(one, i);
+        if (set.valid()) PROPSET::_DELETE_PROP_SET(set, TRUE, TRUE);
+    }
+}
+
+void showLoad(Vehicle trailer, const GameLoad& load) {
+    clearSets(trailer);
+    int waited = 0;
+    for (PROPSET::_REQUEST_PROP_SET_2(load.set); waited < 50 && !PROPSET::_HAS_PROP_SET_LOADED_2(load.set); waited++) quietly(100);
+    const bool isThere = PROPSET::_HAS_PROP_SET_LOADED_2(load.set) != FALSE;
+    PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer, load.set);
+    lookFromCab(0, 2500);
+    say("%s: loaded %d after %d ms, sets on the trailer %d, all there %d", load.what, isThere, waited * 100, setsOn(trailer), _UNNAMED::VI_ARE_VEHICLE_PROP_SETS_LOADED(trailer));
 }
 
 const char* goods() {
-    constexpr const char* kGoods[] = {
-        "prop_am_container_01a", "prop_am_container_01b", "prop_am_container_01c", "prop_am_container_01d", "prop_am_container_02a", "prop_am_container_02b",
-        "prop_am_container_03a", "prop_am_container_03b", "prop_am_container_navitrak_01a", "prop_am_roof_tiles_02a", "prop_am_wood_planks_01a", "prop_am_wood_planks_02a",
-        "prop_am_plywood_stack_01a", "prop_am_plywood_stack_02a", "prop_am_drywall_stack_01a", "prop_am_pipes_stack_08a", "prop_am_pipes_stack_05b", "prop_am_cement_bags_01a",
-        "prop_am_pallet_stack_01a", "prop_am_pallet_bag_01a", "prop_am_pallet_box_21a", "prop_am_pallet_box_20a", "prop_am_pallet_box_15a", "prop_am_pallet_box_01c"};
+    constexpr Vector3 kFar = {0, 0, 0};
     const saltgrass::Pad& pad = saltgrass::kSites[0].pad;
     const float heading = pad.bay.heading / kDegrees;
     const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
@@ -506,29 +536,71 @@ const char* goods() {
     const saltgrass::Point aside = saltgrass::pads::along(pad.bay.at, pad.bay.heading, 9, 9);
     ENTITY::SET_ENTITY_COORDS(me(), {aside.x, aside.y, pad.height + 3}, FALSE, FALSE, FALSE, TRUE, 0);
     ENTITY::SET_ENTITY_HEADING(me(), heading + 3.1415927f * 0.75f);
-    Vehicle trailer;
-    for (int i = 0; i < 8; i++) {
-        remove(trailer);
-        if (!spawnVehicle(kSemiTrailer, at, heading, &trailer)) return "no trailer came";
+    Vehicle frame, deck;
+    for (int i = 0; i < 12 && !(frame.valid() && deck.valid()); i++) {
+        Vehicle one;
+        if (!spawnVehicle(kSemiTrailer, at, heading, &one)) return "no trailer came";
         lookFromCab(0, 1500);
-        say("trailer %d", i), tellDeck(trailer, pad.height);
-    }
-    for (const char* name : kGoods) {
-        const uint64_t key = names::name64(name);
-        Vector3 low = {}, high = {};
-        Object thing;
-        const Vector3 beside = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(trailer, {0, 0, 6});
-        const bool made = spawnObject(key, beside, &thing) != FALSE;
-        vh::invoke<void>(0x2FAB58182347222Aull, key, &low, &high);  // GET_MODEL_DIMENSIONS
-        say("%s: made %d, from %.2f %.2f %.2f to %.2f %.2f %.2f", name, made, low.x, low.y, low.z, high.x, high.y, high.z);
-        if (!made) continue;
-        ENTITY::ATTACH_ENTITY_TO_ENTITY(thing, trailer, 0, {0, 0, 1.0f - low.z}, {0, 0, 0}, FALSE, FALSE, FALSE, FALSE, 2);
-        lookFromCab(0, 2200);
-        say("%s: attached %d, %.2f above the trailer", name, ENTITY::IS_ENTITY_ATTACHED(thing), placeOf(thing).z - placeOf(trailer).z);
-        ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&thing));
+        const int beams = tellDeck(one, pad.height);
+        say("trailer %d: %d of 45 rays met a deck, sets of its own %d", i, beams, setsOn(one));
+        Vehicle& kept = beams > 38 ? deck : frame;
+        if (kept.valid()) { remove(one); continue; }
+        kept = one;
+        for (const GameLoad& load : beams > 38 ? std::vector<GameLoad>(std::begin(kDeckLoads), std::end(kDeckLoads)) : std::vector<GameLoad>(std::begin(kFrameLoads), std::end(kFrameLoads))) showLoad(one, load);
+        ENTITY::SET_ENTITY_COORDS(one, kFar, FALSE, FALSE, FALSE, TRUE, 0);
+        remove(one);
     }
     ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
-    return "all goods were shown";
+    return frame.valid() && deck.valid() ? "both kinds of trailer were loaded" : "only one kind of trailer came";
+}
+
+// Who and what is at a yard: people on guard, whether the player is wanted there, and the gates that are shut.
+void tellPeople(const char* yard, int second) {
+    Entity peds[64];
+    Vector3 at = placeOf(me());
+    const int count = worldGetNear(VH_WORLD_PEDS, &at, 70, peds, 64);
+    int guards = 0, aware = 0, fighting = 0;
+    for (int i = 0; i < std::min(count, 64); i++) {
+        if (peds[i] == me() || ENTITY::IS_ENTITY_DEAD(peds[i])) continue;
+        const int state = PED::VI_GET_GUARD_PED_STATE(peds[i]);
+        const bool sees = _UNNAMED::VI_IS_PED_AWARE_OF_ENTITY(peds[i], me()) != FALSE, fights = PED::IS_PED_IN_COMBAT(peds[i], me()) != FALSE;
+        guards += state != 0, aware += sees, fighting += fights;
+        if (state != 0 && second == 0) say("%s: on guard, state %d, faction %d, %.0f m away", yard, state, ENTITY::VI_GET_ENTITY_FACTION(peds[i]), apart(placeOf(peds[i]), at));
+    }
+    say("%s, %d s: people %d, on guard %d, see the player %d, fight %d, wanted %d", yard, second, count - 1, guards, aware, fighting,
+        _UNNAMED::VI_IS_PED_WANTED_BY_LAW_TYPE(me(), 0, FALSE));
+}
+
+int openGates(const char* yard, bool open) {
+    static Entity things[4000];
+    Vector3 at = placeOf(me());
+    const int count = std::min(worldGetNear(VH_WORLD_OBJECTS, &at, 70, things, 4000), 4000);
+    int doors = 0;
+    for (int i = 0; i < count; i++) {
+        const Any id = _UNNAMED::VI_GET_DOOR_ID_FROM_ENTITY(things[i]);
+        if (!id || !CAM::VI_IS_DOOR_ID_VALID(id)) continue;
+        doors++;
+        const Vector3 there = placeOf(things[i]);
+        if (open) CAM::VI_SET_DOOR_SLOT_FLAGS(id, FALSE, 1 | 16777216, 0, 0), _UNNAMED::VI_SET_DOOR_OPEN_RATIO(id, 1.0f, FALSE, 2);
+        else say("%s: door %016llX at %.1f %.1f, %.0f m, locked %d, open %.2f", yard, static_cast<unsigned long long>(model::of(things[i])), there.x, there.y, apart(there, at),
+                 _UNNAMED::VI_IS_DOOR_LOCKED(id), _UNNAMED::VI_GET_DOOR_OPEN_RATIO(id));
+    }
+    say("%s: objects %d, doors %d", yard, count, doors);
+    return doors;
+}
+
+const char* access() {
+    constexpr int kSeconds = 24, kStep = 4;
+    for (const saltgrass::Site& site : saltgrass::kSites) {
+        ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
+        if (!arrive({site.pad.bay.at.x, site.pad.bay.at.y, site.pad.height})) { say("%s did not load", site.name); continue; }
+        ENTITY::SET_ENTITY_COORDS(me(), {site.pad.bay.at.x, site.pad.bay.at.y, site.pad.height + 0.5f}, FALSE, FALSE, FALSE, TRUE, 0);
+        ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
+        for (int second = 0; second <= kSeconds; second += kStep) tellPeople(site.name, second), quietly(kStep * 1000);
+        if (openGates(site.name, false) > 0) openGates(site.name, true), quietly(4000), openGates(site.name, false);
+        tellPeople(site.name, kSeconds + 8);
+    }
+    return "every yard was visited";
 }
 
 // work.sh does the rest, and says when it is done.
@@ -576,7 +648,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);

@@ -8,6 +8,7 @@
 
 #include "desk.h"
 #include "dispatch.h"
+#include "game/access.h"
 #include "game/drawing.h"
 #include "game/image.h"
 #include "game/keys.h"
@@ -18,6 +19,7 @@
 #include "game/route.h"
 #include "panel.h"
 #include "phone.h"
+#include "rules/welcome.h"
 #include "yards.h"
 
 namespace {
@@ -49,6 +51,7 @@ public:
         rig_.burn(burnt());
         for (const Event event : haul_.takeEvents()) tell(event);
         if (haul_.running()) attend();
+        beLetIn();
         servePhone();
         offerPrompts();
         draw();
@@ -139,6 +142,14 @@ private:
         aim();
     }
 
+    void beLetIn() {
+        const Ped player = PLAYER::PLAYER_PED_ID();
+        const bool isViolent = PED::IS_PED_SHOOTING(player) || PED::IS_PED_IN_MELEE_COMBAT(player);
+        welcome_.follow(now_, haul_.running() ? &haul_.contract() : nullptr, isViolent);
+        const int yard = nearestYard();
+        access_.keep(distance(yards_[static_cast<size_t>(yard)].at, player_) < kYardReach && welcome_.at(yard, now_), player, now_);
+    }
+
     void servePhone() {
         phone_.follow(haul_);
         page_.hear(now_);
@@ -158,7 +169,7 @@ private:
         if (isNear && !(rig_.hasTrailer() && rig_.hasTruckNear(from.pad.bay.at))) nextTry_ = now_ + 5;
         if (isNear && !rig_.hasTruckNear(from.pad.bay.at) && !rig_.lendTruck(from.pad)) log("The game made no truck.");
         if (isNear && !rig_.hasTrailer()) {
-            if (!rig_.bringTrailer(from.pad, cargoOf(contract).body)) log(std::string("No trailer could be put down at ") + from.name + ".");
+            if (!rig_.bringTrailer(from.pad, contract)) log(std::string("No trailer could be put down at ") + from.name + ".");
         }
         if (haul_.stage() == Stage::ToYard || haul_.stage() == Stage::Loose) rig_.couple(now_);
     }
@@ -227,6 +238,8 @@ private:
     PhonePage page_;
     Keys keys_;
     Rig rig_;
+    Welcome welcome_;
+    Access access_;
     Route route_;
     Prompt loads_{"saltgrass_loads", "Saltgrass loads", Prompt::Shown::InVehicle};
     Prompt options_{"saltgrass_options", "Haul options", Prompt::Shown::InVehicle};

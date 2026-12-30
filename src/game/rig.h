@@ -2,11 +2,13 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 
 #include "coupler.h"
 #include "game/model.h"
 #include "rules/haul.h"
+#include "rules/load.h"
 #include "rules/pad.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
@@ -36,16 +38,18 @@ public:
     float speed() const { return exists(truck_) ? ENTITY::GET_ENTITY_SPEED(truck_) : 0; }
 
     // The trailer waits in the bay of the yard, nose out. FALSE when the game made none.
-    bool bringTrailer(const saltgrass::Pad& pad, saltgrass::Body body) {
-        constexpr int kTries = 8;
+    bool bringTrailer(const saltgrass::Pad& pad, const saltgrass::Contract& contract) {
+        constexpr int kTries = 12;
         const Vector3 at = {pad.bay.at.x, pad.bay.at.y, pad.height + 1};
         for (int i = 0; i < kTries; i++) {
             Vehicle made;
             if (!spawnVehicle(model::kSemiTrailer, at, pad.bay.heading / kDegrees, &made)) continue;
             scriptWait(400);
-            const bool upright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
-            if (upright && (i == kTries - 1 || bodyOf(made, pad.height) == body)) return trailer_ = made, coupler_ = {}, true;
-            remove(made);
+            const bool isUpright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(made) > 0.95f;
+            const saltgrass::Built built = saltgrass::builtAs(scan(made, pad.height));
+            if (!isUpright || (i < kTries - 1 && !saltgrass::carries(built, cargoOf(contract).body))) { remove(made); continue; }
+            if (const std::optional<uint32_t> load = saltgrass::loadOf(contract, built)) fill(made, *load);
+            return trailer_ = made, coupler_ = {}, true;
         }
         return false;
     }
@@ -99,14 +103,26 @@ private:
     static void letGo(Vehicle one) { ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one)); }
     static void remove(Vehicle one) { ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one)); }
 
-    // The model comes with a random body. A box is as high as a truck, a flatbed's deck is at the height of its wheels.
-    static saltgrass::Body bodyOf(Vehicle trailer, float ground) {
-        constexpr float kHighestDeck = 2.2f;
-        Vector3 top = place(trailer), below = top;
-        top.z = ground + 8, below.z = ground;
-        VhRayHit hit = {};
-        const bool isBox = raycast(&top, &below, VH_RAY_ALL, Entity{}, 0, &hit) > 0 && hit.pos.z - ground > kHighestDeck;
-        return isBox ? saltgrass::Body::Container : saltgrass::Body::Flatbed;
+    // The model comes with a random body.
+    static saltgrass::Scan scan(Vehicle trailer, float ground) {
+        saltgrass::Scan found;
+        for (const float across : {0.0f, 0.5f, 1.0f})
+            for (float along = -5; along <= 5; along++) {
+                Vector3 top = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(trailer, {across, along, 0}), below = top;
+                top.z = ground + 8, below.z = ground - 1;
+                VhRayHit hit = {};
+                const bool isMet = raycast(&top, &below, VH_RAY_ALL, Entity{}, 0, &hit) > 0 && hit.pos.z > ground + 0.3f;
+                found.rays++, found.met += isMet;
+                if (isMet) found.highest = std::max(found.highest, hit.pos.z - ground);
+            }
+        return found;
+    }
+
+    // The game's own load for this body, put on as the game does it.
+    static void fill(Vehicle trailer, uint32_t load) {
+        PROPSET::_REQUEST_PROP_SET_2(load);
+        for (int i = 0; i < 40 && !PROPSET::_HAS_PROP_SET_LOADED_2(load); i++) scriptWait(100);
+        PROPSET::_ADD_PROP_SET_FOR_VEHICLE(trailer, load);
     }
 
     bool isHooked() const {

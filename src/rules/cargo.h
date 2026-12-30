@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 namespace saltgrass {
 
@@ -10,19 +11,20 @@ struct Cargo {
     int fragility;  // 0 shrugs off a knock, 3 minds every one
     float tonnes;
     int rank;  // the driver's rank that opens it
+    uint32_t load = 0;  // the game's own set of props for a flatbed; 0 comes in a container
 };
 
 inline constexpr Cargo kCargo[] = {
     {"Bagged ice", Body::Container, 0, 12, 0},
-    {"Roof tiles", Body::Flatbed, 1, 20, 0},
+    {"Roof tiles", Body::Flatbed, 1, 20, 0, 0x37124911},
     {"Patio furniture", Body::Container, 1, 8, 0},
-    {"Dock timber", Body::Flatbed, 0, 22, 0},
+    {"Dock timber", Body::Flatbed, 0, 22, 0, 0x8E6F77C2},
     {"Citrus crates", Body::Container, 2, 16, 1},
     {"Pool pumps", Body::Container, 1, 14, 1},
-    {"Storm shutters", Body::Flatbed, 2, 15, 1},
+    {"Storm shutters", Body::Flatbed, 2, 15, 1, 0xEDCD3328},
     {"Aquarium glass", Body::Container, 3, 11, 2},
     {"Stage lighting", Body::Container, 3, 9, 2},
-    {"Boat engines", Body::Flatbed, 2, 18, 3},
+    {"Boat engines", Body::Flatbed, 2, 18, 3, 0xEFBB3A5C},
     {"Hospital scanners", Body::Container, 3, 7, 3},
 };
 
