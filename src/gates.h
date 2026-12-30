@@ -16,8 +16,6 @@ inline constexpr std::array kGateNames = {
     "prop_am_gate_fencechainlink_06a",
     "prop_am_gate_fencechainlink_06b",
     "prop_am_gate_fencewire_01a",
-    "mint_rt_ent_5m1_security_gate_01a",
-    "mint_rt_ent_5m1_security_gate_01a_r",
 };
 
 struct GateSpot {
@@ -25,11 +23,7 @@ struct GateSpot {
     float x, y, z;
 };
 inline constexpr GateSpot kGates[] = {
-    {10, 934.1f, 2175.2f, 1.6f},
-    {11, 933.5f, 2177.4f, 1.6f},
     {3, 1002.0f, 2178.2f, 2.1f},
-    {10, 937.9f, 2163.6f, 1.6f},
-    {11, 938.1f, 2162.9f, 1.6f},
     {2, 1004.5f, 2204.3f, 1.7f},
     {2, 1056.0f, 2213.0f, 1.7f},
     {2, 955.3f, 2200.1f, 1.6f},

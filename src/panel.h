@@ -68,7 +68,7 @@ inline Panel counterPanel(const Counter& counter, const std::vector<Contract>& b
     Panel panel{isMix ? "Behind the " + lowered(cargo) : cargo, {}, chosen};
     for (const Contract& c : counter.choices(board, reputation))
         panel.lines.push_back({isMix ? behindOf(c)->name : c.quarters == 4 ? "Full load" : c.quarters == 3 ? "Three quarters" : "Half a load", dollars(c.payCents), tons(c)});
-    if (counter.offersMix(reputation)) panel.lines.push_back({"Half, and more behind", {}, "A second load on the back half"});
+    if (counter.offersMix(reputation)) panel.lines.push_back({"Half of two loads", {}, "Pick what goes behind"});
     return panel;
 }
 

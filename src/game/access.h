@@ -26,7 +26,7 @@ public:
 private:
     static constexpr double kStep = 1;
     static constexpr float kGuards = 70, kGates = 60;
-    static constexpr int kMostPeople = 64;
+    static constexpr int kMostPeople = 256;  // animals are in it too
 
     struct Guard {
         Ped ped;
