@@ -1,5 +1,5 @@
 // For tests only. Probe.txt beside it says which test: "tow" hooks a semi-trailer to a truck, drives and reverses it,
-// "survey" looks for loading bays at places where the map has freight, "haul" plays one haul, and "phone" or "stock" says which tile of the phone has the
+// "survey" looks for loading bays at places where the map has freight, "haul" plays one haul, "night" an illegal one, and "phone" or "stock" says which tile of the phone has the
 // focus. All log what the game says.
 #include <algorithm>
 #include <cmath>
@@ -502,8 +502,8 @@ bool backIn(const Rig& rig, const saltgrass::Pad& pad) {
     return say("the trailer never came into the bay"), false;
 }
 
-// One haul as a player has it. haul.sh presses the keys when the lines that start with "step" ask for it.
-const char* haul() {
+// A load is taken on the phone and its trailer hooked by reversing. haul.sh and night.sh press the keys when the lines that start with "step" ask for it.
+const char* takeAndHook(Rig& rig) {
     const saltgrass::Site& home = saltgrass::kSites[0];
     const saltgrass::Point beside = saltgrass::pads::along(home.pad.bay.at, home.pad.bay.heading, 14, 6);
     ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
@@ -514,7 +514,7 @@ const char* haul() {
     say("step ask");
     if (!waitToHear("is waiting at", 120)) return "no load was taken";
     quietly(6000);
-    Rig rig{nearest(kHauler, 60), nearest(kSemiTrailer, 60)};
+    rig = {nearest(kHauler, 60), nearest(kSemiTrailer, 60)};
     if (!rig.truck.valid() || !rig.trailer.valid()) return say("truck %d, trailer %d", rig.truck.valid(), rig.trailer.valid()), "the company brought no truck or no trailer";
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
     VEHICLE::SET_VEHICLE_ENGINE_ON(rig.truck, TRUE, TRUE, FALSE);
@@ -524,16 +524,27 @@ const char* haul() {
     for (int i = 0; i < 80 && !rig.hooked(); i++) quietly(500), i % 4 ? void() : rig.tell("backing up");
     if (!rig.hooked()) return "backing up did not hook the trailer";
     rig.tell("hooked by the player");
+    return nullptr;
+}
+
+const saltgrass::Site* goalOfHaul() {
+    const std::string job = heard("is waiting at");
+    for (const saltgrass::Site& site : saltgrass::kSites)
+        if (job.find(std::string("going to ") + site.name) != std::string::npos) return &site;
+    return nullptr;
+}
+
+// One haul as a player has it.
+const char* haul() {
+    Rig rig;
+    if (const char* problem = takeAndHook(rig)) return problem;
     quietly(2000);
     const Vector3 before = placeOf(rig.truck);
     say("step reverse");
     rig.watch("the player reverses", 7);
     say("reversed %.1f m with the trailer", apart(before, placeOf(rig.truck)));
 
-    const std::string job = heard("is waiting at");
-    const saltgrass::Site* to = nullptr;
-    for (const saltgrass::Site& site : saltgrass::kSites)
-        if (job.find(std::string("going to ") + site.name) != std::string::npos) to = &site;
+    const saltgrass::Site* to = goalOfHaul();
     if (!to) return "the log names no yard to go to";
     const Vector3 goal = {to->pad.bay.at.x, to->pad.bay.at.y, to->pad.height};
     if (!carryNear(rig, to->pad)) return "the rig did not stand before the other bay";
@@ -550,6 +561,69 @@ const char* haul() {
     nameFonts();
     followFocus(paid ? 40 : 5);  // haul.sh looks at the pay slip
     return paid ? "one haul was played and paid" : "the trailer stood in the bay, but nobody paid";
+}
+
+struct Patrol {
+    uint64_t car = 0, driver = 0;  // models
+};
+
+// The game is asked for police, to learn what they drive and who they are here.
+Patrol learnPatrol() {
+    Patrol patrol;
+    PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me(), 2);
+    for (int i = 0; i < 200 && !patrol.car; i++) {
+        Entity cars[64];
+        const Vector3 at = placeOf(me());
+        const int count = std::min(worldGetNear(VH_WORLD_VEHICLES, &at, 200, cars, 64), 64);
+        for (int k = 0; k < count && !patrol.car; k++) {
+            if (!_UNNAMED::VI_IS_LAW_VEHICLE(cars[k])) continue;
+            const Ped driver = VEHICLE::GET_PED_IN_VEHICLE_SEAT(cars[k], -1);
+            if (driver.valid()) patrol = {model::of(cars[k]), model::of(driver)};
+        }
+        WAIT(500);
+    }
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
+    say("police here: car %016llX, driver %016llX", static_cast<unsigned long long>(patrol.car), static_cast<unsigned long long>(patrol.driver));
+    return patrol;
+}
+
+// A police car stands behind the trailer until the job says that the load is found out. Then the police lose the driver.
+void tryPolice(const Rig& rig) {
+    const Patrol patrol = learnPatrol();
+    if (!patrol.car) return say("no police came");
+    quietly(3000);
+    Vehicle car;
+    Ped driver;
+    const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, {-6, 4, 0.5f});
+    if (!spawnVehicle(patrol.car, at, ENTITY::GET_ENTITY_HEADING(rig.truck), &car) || !spawnPed(patrol.driver, at, 0, &driver)) return say("the police car could not be made");
+    PED::SET_PED_INTO_VEHICLE(driver, car, -1);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(driver, TRUE);
+    say("a police car stands beside the truck");
+    waitToHear("A police car's watching you", 30);
+    const bool found = waitToHear("They ran your plates", 40);
+    say("found out %d, wanted level %d", found, PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
+    for (int i = 0; i < 6; i++) quietly(1000), say("wanted level %d", PLAYER::GET_PLAYER_WANTED_LEVEL(me()));
+    remove(car);
+    if (ENTITY::DOES_ENTITY_EXIST(driver)) ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&driver));
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
+    waitToHear("You're clear", 15);
+}
+
+// An illegal load by night: the police find out, lose the driver, and the crew parks the trailer.
+const char* night() {
+    CLOCK::SET_CLOCK_TIME(23, 0, 0, FALSE);
+    Rig rig;
+    if (const char* problem = takeAndHook(rig)) return problem;
+    ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
+    tryPolice(rig);
+    const saltgrass::Site* to = goalOfHaul();
+    if (!to) return "the log names no yard to go to";
+    if (!carryNear(rig, to->pad)) return "the rig did not stand before the other bay";
+    if (!waitToHear("They see you at", 5)) return "the job did not see the rig arrive";
+    say("step crew");
+    const bool paid = waitToHear("signed for it", 60);
+    followFocus(paid ? 15 : 5);
+    return paid ? "the crew parked it and paid" : "nobody paid";
 }
 
 // A new flatbed for each load, as in a haul: the game gives the trailer a random body.
@@ -866,7 +940,7 @@ void scriptMain() {
         _UNNAMED::VI_SET_IDLE_CAMERA_DISABLED(TRUE);  // it would look away from what the film is to show
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : test == "night" ? night() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
