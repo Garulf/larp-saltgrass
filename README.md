@@ -49,4 +49,4 @@ ViceHook's SDK is in `sdk`; its licence is in `LICENSES`.
 
 ## Contributing
 
-Issues and pull requests are welcome.
+Issues and pull requests are welcome at [Garulf/larp-saltgrass](https://github.com/Garulf/larp-saltgrass).
