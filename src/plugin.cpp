@@ -150,6 +150,7 @@ private:
         const float away = distance(pad.bay.at, player_);
         if (haul_.running() && away < kWellBefore) lane_.keep(pad, PLAYER::PLAYER_PED_ID(), rig_.truck(), rig_.trailer(), now_);
         else lane_.release();
+        if (isGoalInSight() != sawGoal_) aim();
         if (!haul_.running()) cones_.clear();
         else if (!toYard && away < kConesFrom) cones_.put(pad);
     }
@@ -202,17 +203,30 @@ private:
         haul_.ambush();
     }
 
-    // The line on the map leads to the trailer first, then to the bay.
+    struct Goal {
+        Point at;
+        float height;
+    };
+    // The trailer first, then the bay.
+    Goal goal() const {
+        const Pad& pad = site(haul_.stage() == Stage::ToYard ? haul_.contract().from : haul_.contract().to).pad;
+        return {haul_.stage() == Stage::Loose ? world_.trailer : pad.bay.at, pad.height};
+    }
+
+    // The marker also floats in the world, so both it and the line go once the driver sees the trailer or the cones.
+    bool isGoalInSight() const {
+        constexpr float kComes = 70, kGoes = 100;
+        return haul_.running() && distance(goal().at, player_) < (sawGoal_ ? kGoes : kComes);
+    }
+
     void aim() {
-        aimedIn_ = haul_.stage();
+        aimedIn_ = haul_.stage(), sawGoal_ = isGoalInSight();
         route_.end();
-        if (goal_) mapMarkerRemove(goal_), goal_ = 0;
-        if (!haul_.running()) return;
-        const bool toYard = haul_.stage() == Stage::ToYard;
-        const Pad& pad = site(toYard ? haul_.contract().from : haul_.contract().to).pad;
-        const Point at = haul_.stage() == Stage::Loose ? world_.trailer : pad.bay.at;
-        goal_ = mapMarkerAdd(vector(at, pad.height), VH_MARKER_OBJECTIVE);
-        route_.begin(vector(at, pad.height));
+        if (marker_) mapMarkerRemove(marker_), marker_ = 0;
+        if (!haul_.running() || sawGoal_) return;
+        const auto [at, height] = goal();
+        marker_ = mapMarkerAdd(vector(at, height), VH_MARKER_OBJECTIVE);
+        route_.begin(vector(at, height));
     }
 
     void tell(Event event) {
@@ -248,6 +262,7 @@ private:
     Trail trail_;
     HoldUp holdUp_;
     Stage aimedIn_ = Stage::Board;
+    bool sawGoal_ = false;
     Welcome welcome_;
     Access access_;
     Lane lane_;
@@ -255,7 +270,7 @@ private:
     Ringer ringer_;
     Route route_;
     Point player_, postedFor_;
-    int lastTimer_ = 0, goal_ = 0;
+    int lastTimer_ = 0, marker_ = 0;
     float litres_ = 0, robbedAt_ = 0;
     Wishes wishes_ = wishes();
     bool wasOpen_ = false, hadRobbers_ = false, robberies_ = configGetBool("hauls", "robberies", TRUE) != FALSE;
