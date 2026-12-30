@@ -26,6 +26,12 @@ public:
 
     bool drives() const { return drives_; }
     bool inVehicle() const { return inVehicle_; }
+    bool hasTruckNear(saltgrass::Point yard) const {
+        constexpr float kNear = 200;
+        if (!exists(truck_)) return false;
+        const Vector3 at = place(truck_);
+        return distance({at.x, at.y}, yard) < kNear;
+    }
     bool hasTrailer() const { return exists(trailer_); }
     float speed() const { return exists(truck_) ? ENTITY::GET_ENTITY_SPEED(truck_) : 0; }
 
