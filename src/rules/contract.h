@@ -29,7 +29,8 @@ struct Contract {
 
 inline constexpr float kShortestHaul = 1500;
 inline constexpr size_t kBoardSize = 6;
-inline constexpr size_t kNearYards = 3;  // hauls start at one of the yards closest to the driver
+inline constexpr size_t kNearYards = 3;  // hauls start at one of the yards closest to the driver,
+inline constexpr float kInYard = 60;     // or here, when the driver is in a yard
 
 inline const Cargo& cargoOf(const Contract& contract) { return kCargo[contract.cargo]; }
 
@@ -44,18 +45,20 @@ inline double allowedSeconds(float metres) {
     return kHookUp + metres * kRoadsPerLine / kMetresPerSecond;
 }
 
-inline std::vector<Contract> offers(const std::vector<Yard>& yards, Point driver, int reputation, Random& random) {
+// The nearest pickup comes first. LONGEST is in metres.
+inline std::vector<Contract> offers(const std::vector<Yard>& yards, Point driver, int reputation, Random& random, float longest = INFINITY) {
     std::vector<int> nearest(yards.size());
     for (size_t i = 0; i < nearest.size(); i++) nearest[i] = static_cast<int>(i);
     const auto yard = [&](int i) -> const Yard& { return yards[static_cast<size_t>(i)]; };
     std::stable_sort(nearest.begin(), nearest.end(), [&](int a, int b) { return distance(yard(a).at, driver) < distance(yard(b).at, driver); });
-    nearest.resize(std::min(nearest.size(), kNearYards));
+    const bool isInYard = !nearest.empty() && distance(yard(nearest.front()).at, driver) < kInYard;
+    nearest.resize(std::min(nearest.size(), isInYard ? 1 : kNearYards));
 
     std::vector<Contract> possible;
     for (const int from : nearest)
         for (int to = 0; to < static_cast<int>(yards.size()); to++) {
             const float metres = distance(yard(from).at, yard(to).at);
-            if (metres < kShortestHaul) continue;
+            if (metres < kShortestHaul || metres > longest) continue;
             for (int cargo = 0; cargo < static_cast<int>(std::size(kCargo)); cargo++)
                 if (kCargo[cargo].rank <= rankOf(reputation))
                     possible.push_back({cargo, from, to, metres, basePay(metres, kCargo[cargo].fragility), allowedSeconds(metres)});
@@ -67,6 +70,7 @@ inline std::vector<Contract> offers(const std::vector<Yard>& yards, Point driver
         board.push_back(possible[pick]);
         possible.erase(possible.begin() + static_cast<std::ptrdiff_t>(pick));
     }
+    std::stable_sort(board.begin(), board.end(), [&](const Contract& a, const Contract& b) { return distance(yard(a.from).at, driver) < distance(yard(b.from).at, driver); });
     return board;
 }
 

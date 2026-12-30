@@ -23,8 +23,8 @@ struct Register {
     static void JOIN(test, __LINE__)();                                 \
     static Register JOIN(registered, __LINE__)(name, JOIN(test, __LINE__)); \
     static void JOIN(test, __LINE__)()
-#define CHECK(what) \
-    ((what) ? void() : void((failures++, std::printf("  %s:%d: %s\n", __FILE__, __LINE__, #what))))
+#define CHECK(...) \
+    ((__VA_ARGS__) ? void() : void((failures++, std::printf("  %s:%d: %s\n", __FILE__, __LINE__, #__VA_ARGS__))))
 
 int main() {
     for (const Test& test : tests()) {

@@ -1,0 +1,26 @@
+// What the dispatcher says over the radio.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "panel.h"
+
+namespace saltgrass {
+
+inline std::string dispatch(Event event, const Haul& haul, const std::vector<Yard>& yards) {
+    const std::string cargo = cargoOf(haul.contract()).name, to = nameOf(yards, haul.contract().to);
+    switch (event) {
+        case Event::TrailerHooked: return "Dispatch: You're hooked up. " + cargo + " for " + to + ". Easy on the brakes.";
+        case Event::TrailerLoose: return "Dispatch: Your trailer's off. Back up to it, I'll hold the slot.";
+        case Event::TrailerLost: return "Dispatch: We lost that trailer. The haul is off.";
+        case Event::TruckLost: return "Dispatch: Your truck's done. The haul is off.";
+        case Event::ReachedBay: return "Dispatch: They see you at " + to + ". Back it into the bay, or have the yard crew do it.";
+        case Event::GettingTired: return "Dispatch: You sound tired. Get some sleep when you can.";
+        case Event::WornOut: return "Dispatch: You've been up far too long. That comes off your pay.";
+        case Event::Delivered: return "Dispatch: " + to + " signed for it. Good work.";
+        case Event::GaveUp: return "Dispatch: All right, I'll find someone else for it.";
+    }
+    return {};
+}
+
+}  // namespace saltgrass

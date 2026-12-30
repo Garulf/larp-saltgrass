@@ -58,3 +58,26 @@ TEST("the board has no two hauls that are the same") {
             for (size_t k = i + 1; k < all.size(); k++) CHECK(!(all[i] == all[k]));
     }
 }
+
+TEST("a driver in a yard sees that yard's loads, one on the road sees the nearest first") {
+    const std::vector<Yard> yards{{"A", {0, 0}}, {"B", {3000, 0}}, {"C", {6000, 0}}, {"D", {9000, 0}}};
+    for (uint64_t seed = 0; seed < 20; seed++) {
+        Random inYard(seed), onRoad(seed);
+        for (const Contract& c : offers(yards, {3020, 10}, 0, inYard)) CHECK(c.from == 1);
+        const Point driver{3400, 0};
+        float last = 0;
+        for (const Contract& c : offers(yards, driver, 0, onRoad)) {
+            const float away = distance(yards[static_cast<size_t>(c.from)].at, driver);
+            CHECK(away >= last);
+            last = away;
+        }
+    }
+}
+
+TEST("no haul is longer than the driver wants") {
+    const std::vector<Yard> yards{{"A", {0, 0}}, {"B", {2000, 0}}, {"C", {9000, 0}}};
+    Random random(1);
+    const auto board = offers(yards, {500, 0}, 0, random, 2500);
+    CHECK(!board.empty());
+    for (const Contract& c : board) CHECK(c.metres <= 2500);
+}

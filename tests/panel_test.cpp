@@ -1,5 +1,7 @@
 #include "panel.h"
 
+#include "dispatch.h"
+
 #include <algorithm>
 
 #include "check.h"
@@ -67,4 +69,24 @@ TEST("a haul adds to the record, and reputation never drops below nothing") {
     good.base = 5000, good.reputation = 20;
     record.add(good, 500);
     CHECK(record.reputation == 20 && record.earnedCents == 5000 && record.hauls == 2);
+}
+
+TEST("the pay slip lists what was taken off and what was added, and leaves out the rest") {
+    Haul haul;
+    World world;
+    haul.accept(kJob, {{0, 0}, 0}, world);
+    world.hooked = true, world.seconds = 1, haul.tick(world);
+    CHECK(haul.stage() == Stage::AtBay);
+    world.trailerDamage = 0.2f, world.seconds = 1.5, haul.tick(world);
+    haul.skipParking(world);
+    const Panel panel = slipPanel(haul);
+    CHECK(says(panel, "Citrus crates") && says(panel, "Damaged cargo -$") && says(panel, "Total $") && says(panel, "Reputation"));
+    CHECK(!says(panel, "Late") && !says(panel, "Parking") && !says(panel, "tired"));
+}
+
+TEST("the dispatcher has a line for everything that happens") {
+    Haul haul;
+    haul.accept(kJob, {{4000, 0}, 270}, {});
+    for (const Event e : {Event::TrailerHooked, Event::TrailerLoose, Event::TrailerLost, Event::TruckLost, Event::ReachedBay, Event::GettingTired, Event::WornOut, Event::Delivered, Event::GaveUp})
+        CHECK(dispatch(e, haul, kYards).starts_with("Dispatch: "));
 }

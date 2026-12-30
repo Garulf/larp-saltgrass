@@ -70,4 +70,21 @@ inline Panel haulPanel(const Haul& haul, const World& world, const std::vector<Y
     return panel;
 }
 
+inline Panel haulMenuPanel(int chosen) { return {"Saltgrass Freight", {"Keep hauling", "Drop this haul, no pay"}, chosen}; }
+
+inline Panel slipPanel(const Haul& haul) {
+    const PaySlip& slip = haul.slip();
+    Panel panel{"Pay slip", {std::string(cargoOf(haul.contract()).name) + ", " + miles(haul.metresHauled()) + " " + dollars(slip.base)}};
+    const auto line = [&](const char* what, int cents) {
+        if (cents) panel.lines.push_back(std::string(what) + " " + (cents > 0 ? "+" : "") + dollars(cents));
+    };
+    line("Damaged cargo", slip.condition);
+    line("Late", slip.lateness);
+    line("Driving tired", slip.tiredness);
+    line("Parking", slip.parking);
+    panel.lines.push_back("Total " + dollars(slip.total()));
+    panel.lines.push_back("Reputation " + std::string(slip.reputation >= 0 ? "+" : "") + std::to_string(slip.reputation));
+    return panel;
+}
+
 }  // namespace saltgrass
