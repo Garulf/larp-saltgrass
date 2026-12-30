@@ -1,5 +1,5 @@
 // For tests only. Probe.txt beside it says which test: "tow" hooks a semi-trailer to a truck, drives and reverses it,
-// "survey" looks for loading bays at places where the map has freight, "haul" plays one haul, and "phone" says which tile of the phone has the
+// "survey" looks for loading bays at places where the map has freight, "haul" plays one haul, and "phone" or "stock" says which tile of the phone has the
 // focus. All log what the game says.
 #include <algorithm>
 #include <cmath>
@@ -576,7 +576,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
