@@ -13,6 +13,8 @@
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 #include "game/model.h"
+#include "game/onlookers.h"
+#include "game/robbers.h"
 #include "candidates.h"
 #include "places.h"
 #include "gates.h"
@@ -81,8 +83,10 @@ bool waitForRoad(Vector3& road, float& heading, int seconds) {
 }
 
 // A street in the city is too full for a truck with a trailer, so the test goes to the roads around the freight terminal.
-bool findRoad(Vector3& road, float& heading) {
-    for (const Vector3 place : {Vector3{-1420.4f, 589.7f, 3.0f}, Vector3{1645.0f, 182.3f, 3.0f}}) {
+const std::vector<Vector3> kTerminal{{-1420.4f, 589.7f, 3.0f}, {1645.0f, 182.3f, 3.0f}};
+
+bool findRoad(const std::vector<Vector3>& places, Vector3& road, float& heading) {
+    for (const Vector3& place : places) {
         say("going to %.0f %.0f", place.x, place.y);
         ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
         ENTITY::SET_ENTITY_COORDS(me(), place, FALSE, FALSE, FALSE, TRUE, 0);
@@ -142,10 +146,10 @@ bool setDown(const char* what, uint64_t model, Vector3 at, float heading, Vehicl
     return stands(what, out);
 }
 
-const char* makeRig(Rig& rig) {
+const char* makeRig(Rig& rig, const std::vector<Vector3>& places = kTerminal) {
     Vector3 road;
     float heading = 0;
-    if (!findRoad(road, heading)) return "no road was found";
+    if (!findRoad(places, road, heading)) return "no road was found";
     // The player steps aside, out of the way of what is set down.
     Vector3 aside = road;
     aside.x += std::cos(heading) * 9, aside.y += std::sin(heading) * 9, aside.z += 1;
@@ -787,6 +791,55 @@ const char* watchPhone() {
     return "the time for the phone is up";
 }
 
+void tellRobbers(const char* when, const Robbers& robbers, const Rig& rig) {
+    const auto scene = robbers.look(rig.truck, rig.trailer);
+    Vector3 at = placeOf(me());
+    Entity peds[64];
+    int fighting = 0, onFoot = 0;
+    const int count = std::min(worldGetNear(VH_WORLD_PEDS, &at, 150, peds, 64), 64);
+    for (int i = 0; i < count; i++) {
+        if (peds[i] == me() || !PED::IS_PED_IN_COMBAT(peds[i], me())) continue;
+        fighting++, onFoot += PED::IS_PED_ON_FOOT(peds[i]) != FALSE;
+    }
+    say("%s: robbers %d, %.0f m from the truck, %.0f m from the trailer, truck %.1f m/s, fighting %d, of them on foot %d, truck body %.2f", when, scene.robbers, scene.toTruck,
+        scene.toTrailer, scene.speed, fighting, onFoot, VEHICLE::GET_VEHICLE_BODY_HEALTH(rig.truck));
+}
+
+// Robbers on an empty road at night, then the police.
+const char* risk() {
+    CLOCK::SET_CLOCK_TIME(23, 30, 0, FALSE);
+    Rig rig;
+    if (const char* problem = makeRig(rig, {{-5411, 6869, 18}, {-224, 4316, 7}})) return problem;
+    ENTITY::SET_ENTITY_INVINCIBLE(me(), TRUE);
+    Onlookers onlookers;
+    onlookers.look(me(), 0);
+    say("%02d:%02d, on foot nearby: %d, lonely %d, police see %d", CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), onlookers.onFoot(), onlookers.isLonely(), onlookers.policeSee());
+
+    TASK::TASK_VEHICLE_DRIVE_WANDER(me(), rig.truck, 12.0f, 786603, FALSE);
+    quietly(8000);
+    Robbers robbers;
+    bool came = false;
+    for (int i = 0; i < 5 && !came; i++) came = robbers.come(rig.truck, me()), quietly(came ? 0 : 2000);
+    say("robbers came: %d", came);
+    for (int i = 0; came && i < 30; i++) tellRobbers("driving", robbers, rig), quietly(1000);
+    TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, 1, 40000);
+    for (int i = 0; came && i < 35; i++) tellRobbers("standing", robbers, rig), quietly(1000);
+    robbers.leave();
+    for (int i = 0; i < 8; i++) quietly(1000);
+    onlookers.look(me(), 1);
+    say("they were sent off, on foot nearby: %d", onlookers.onFoot());
+
+    PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(me(), 2);
+    for (int i = 0; i < 50; i++) {
+        onlookers.look(me(), 10 + i);
+        say("wanted for %d s: level %d, police see %d, in arrest %d", i, PLAYER::GET_PLAYER_WANTED_LEVEL(me()), onlookers.policeSee(), PLAYER::VI_IS_PLAYER_IN_ANY_ARREST_STATE());
+        WAIT(1000);
+    }
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(me());
+    ENTITY::SET_ENTITY_INVINCIBLE(me(), FALSE);
+    return "robbers and police were tried";
+}
+
 std::string wanted() {
     char path[MAX_PATH];
     const DWORD length = GetModuleFileNameA(g_module, path, MAX_PATH);
@@ -802,7 +855,7 @@ void scriptMain() {
     if (waitUntilPlayable()) {
         say("ready: %s", test.c_str());
         WAIT(5000);  // the film starts
-        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "haul" ? haul() : "Probe.txt names no test";
+        reason = test == "phone" || test == "stock" ? watchPhone() : test == "tow" ? tow() : test == "survey" ? survey() : test == "yards" ? yards() : test == "work" ? standAtYard() : test == "goods" ? goods() : test == "access" ? access() : test == "risk" ? risk() : test == "haul" ? haul() : "Probe.txt names no test";
     }
     say("the probe is over: %s", reason);
     for (;;) WAIT(60000);
