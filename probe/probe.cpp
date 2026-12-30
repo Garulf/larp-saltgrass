@@ -25,6 +25,15 @@ Ped me() { return PLAYER::PLAYER_PED_ID(); }
 Vector3 placeOf(Entity e) { return ENTITY::GET_ENTITY_COORDS(e, TRUE); }
 float apart(Vector3 a, Vector3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
+// Waits with no new traffic: the game asks for this anew in each frame.
+void quietly(int milliseconds) {
+    for (const auto until = GetTickCount64() + static_cast<uint64_t>(milliseconds); GetTickCount64() < until; WAIT(0)) {
+        VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+        VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+        VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    }
+}
+
 Vector3 behind(Vector3 at, float heading, float metres) {
     at.x += std::sin(heading) * metres, at.y -= std::cos(heading) * metres;
     return at;
@@ -59,14 +68,21 @@ bool waitForRoad(Vector3& road, float& heading, int seconds) {
     return false;
 }
 
-// The roads load some time after the player. Where there are none, a street corner of the city will do.
+// A street in the city is too full for a truck with a trailer, so the test goes to the roads around the freight terminal.
 bool findRoad(Vector3& road, float& heading) {
-    if (waitForRoad(road, heading, 30)) return true;
-    for (const Vector3 corner : {Vector3{1645.0f, 182.3f, 2.0f}, Vector3{-1276.0f, -970.5f, 2.3f}}) {
-        say("no road here, going to %.0f %.0f", corner.x, corner.y);
+    for (const Vector3 place : {Vector3{-1420.4f, 589.7f, 3.0f}, Vector3{1645.0f, 182.3f, 3.0f}}) {
+        say("going to %.0f %.0f", place.x, place.y);
         ENTITY::FREEZE_ENTITY_POSITION(me(), TRUE);
-        ENTITY::SET_ENTITY_COORDS(me(), corner, FALSE, FALSE, FALSE, TRUE, 0);
+        ENTITY::SET_ENTITY_COORDS(me(), place, FALSE, FALSE, FALSE, TRUE, 0);
+        quietly(6000);
         const bool found = waitForRoad(road, heading, 30);
+        if (found) {
+            Vector3 above = road;
+            above.z += 1.5f;
+            ENTITY::SET_ENTITY_COORDS(me(), above, FALSE, FALSE, FALSE, TRUE, 0);
+            for (int i = 0; i < 20 && !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(me()); i++) quietly(500);
+            say("ground loaded: %d", ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(me()));
+        }
         ENTITY::FREEZE_ENTITY_POSITION(me(), FALSE);
         if (found) return true;
     }
@@ -91,25 +107,55 @@ struct Rig {
             VEHICLE::GET_VEHICLE_BODY_HEALTH(trailer));
     }
     void watch(const char* what, int seconds) const {
-        for (int i = 0; i < seconds; i++) tell(what), WAIT(1000);
+        for (int i = 0; i < seconds; i++) tell(what), quietly(1000);
     }
 };
 
-bool makeRig(Rig& rig) {
+bool stands(const char* what, Vehicle one) {
+    const float upright = ENTITY::GET_ENTITY_UPRIGHT_VALUE(one);
+    const bool wheels = VEHICLE::IS_VEHICLE_ON_ALL_WHEELS(one) != FALSE;
+    say("%s: upright %.2f, on all wheels %d, height %.1f", what, upright, wheels, placeOf(one).z);
+    return upright > 0.95f;
+}
+
+void remove(Vehicle& one) {
+    if (one.valid() && ENTITY::DOES_ENTITY_EXIST(one)) ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
+}
+
+// Set down from a little above the road: a vehicle made at the road's own height begins inside it and is thrown over.
+bool setDown(const char* what, uint64_t model, Vector3 at, float heading, Vehicle& out) {
+    at.z += 1.0f;
+    if (!spawnVehicle(model, at, heading, &out)) return say("%s did not come", what), false;
+    quietly(3000);
+    return stands(what, out);
+}
+
+const char* makeRig(Rig& rig) {
     Vector3 road;
     float heading = 0;
-    if (!findRoad(road, heading)) return false;
-    if (!spawnVehicle(kHauler, road, heading, &rig.truck)) return say("the truck did not come"), false;
-    if (!spawnVehicle(kSemiTrailer, behind(road, heading, 14), heading, &rig.trailer)) return say("the trailer did not come"), false;
-    VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(rig.truck, FALSE, 0, FALSE);
-    VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(rig.trailer, FALSE, 0, FALSE);
+    if (!findRoad(road, heading)) return "no road was found";
+    // The player steps aside, out of the way of what is set down.
+    Vector3 aside = road;
+    aside.x += std::cos(heading) * 9, aside.y += std::sin(heading) * 9, aside.z += 1;
+    ENTITY::SET_ENTITY_COORDS(me(), aside, FALSE, FALSE, FALSE, TRUE, 0);
+    bool standing = false;
+    for (int i = 0; i < 4 && !standing; i++) {
+        remove(rig.truck);
+        standing = setDown("the truck", kHauler, behind(road, heading, -6.0f * static_cast<float>(i)), heading, rig.truck);
+    }
+    if (!standing) return "the truck never stood on its wheels";
+    const Vector3 back = {0, -12.0f, 0};
+    if (!setDown("the trailer", kSemiTrailer, ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rig.truck, back), ENTITY::GET_ENTITY_HEADING(rig.truck), rig.trailer))
+        return "the trailer did not stand on its wheels";
     PED::SET_PED_INTO_VEHICLE(me(), rig.truck, -1);
-    WAIT(1500);
+    quietly(1500);
     rig.tell("before hooking");
     VEHICLE::ATTACH_VEHICLE_TO_TRAILER(rig.truck, rig.trailer, 1.0f);
-    WAIT(2000);
+    quietly(3000);
     rig.tell("after hooking");
-    return true;
+    if (!rig.hooked()) return "the trailer did not hook";
+    const bool both = stands("the hooked truck", rig.truck) & stands("the hooked trailer", rig.trailer);
+    return both ? nullptr : "the rig fell over when it was hooked";
 }
 
 // The film shows which body each one has.
@@ -118,23 +164,23 @@ void showBodies(const Rig& rig) {
     const float heading = ENTITY::GET_ENTITY_HEADING(rig.truck);
     for (int i = 0; i < 6; i++) {
         Vehicle one;
-        if (!spawnVehicle(kSemiTrailer, behind(at, heading, -25), heading, &one)) { say("trailer %d did not come", i); continue; }
+        if (!spawnVehicle(kSemiTrailer, behind({at.x, at.y, at.z + 1}, heading, -25), heading, &one)) { say("trailer %d did not come", i); continue; }
         say("trailer %d stands ahead of the truck", i);
-        WAIT(2500);
-        ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&one));
-        WAIT(500);
+        quietly(2500);
+        remove(one);
+        quietly(500);
     }
 }
 
 // Each test gives the reason it ended.
 const char* tow() {
     Rig rig;
-    if (!makeRig(rig)) return "no rig could be made";
+    if (const char* problem = makeRig(rig)) return problem;
     showBodies(rig);
 
     tellFuel("at the start", rig.truck);
     _UNNAMED::VI_SET_VEHICLE_FUEL_FRACTION(rig.truck, 0.5f);
-    WAIT(500);
+    quietly(500);
     tellFuel("after asking for half", rig.truck);
 
     const float heading = ENTITY::GET_ENTITY_HEADING(rig.truck);
@@ -144,19 +190,28 @@ const char* tow() {
     say("driving to %.1f %.1f %.1f", goal.x, goal.y, goal.z);
     VEHICLE::SET_VEHICLE_ENGINE_ON(rig.truck, TRUE, TRUE, FALSE);
     TASK::TASK_VEHICLE_DRIVE_TO_COORD(me(), rig.truck, goal, 25.0f, 0, static_cast<Hash>(ENTITY::GET_ENTITY_MODEL(rig.truck)), 786603, 10.0f, 30.0f);
+    const Vector3 start = placeOf(rig.truck);
     rig.watch("driving", 75);
+    const float driven = apart(start, placeOf(rig.truck));
+    const bool kept = rig.hooked();
+    say("driven %.0f m in a straight line, still hooked %d", driven, kept);
     tellFuel("after the drive", rig.truck);
 
     constexpr int kBrake = 1, kReverse = 3;
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, kBrake, 4000);
     rig.watch("braking", 4);
     TASK::TASK_VEHICLE_TEMP_ACTION(me(), rig.truck, kReverse, 10000);
+    const Vector3 halt = placeOf(rig.truck);
     rig.watch("reversing", 10);
+    const float backed = apart(halt, placeOf(rig.truck));
+    say("reversed %.1f m", backed);
 
     _UNNAMED::DETACH_VEHICLE_FROM_TRAILER(rig.truck);
-    WAIT(1000);
+    quietly(1000);
     rig.tell("let go");
-    return "every step was done";
+    if (driven < 200) return "the truck did not drive";
+    if (!kept) return "the trailer was lost on the way";
+    return backed < 3 ? "it drove with the trailer, but did not reverse" : "it drove and reversed with the trailer";
 }
 
 const char* watchPhone() {
