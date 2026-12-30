@@ -1,8 +1,8 @@
 // Hold-ups on the road: when they happen, and how they end.
 #pragma once
 #include <algorithm>
-#include <array>
 #include <optional>
+#include <span>
 
 #include "random.h"
 
@@ -61,8 +61,8 @@ constexpr float burstChance(float away) {
 // The game's number of the tyre at WHEELS that bursts next, from the rear to the front.
 template <typename IsBurst>
 std::optional<int> nextTyre(const Wheels& wheels, IsBurst isBurst) {
-    constexpr std::array kOfTruck{4, 2, 0}, kOfTrailer{2, 2, 2};  // on the left; the one on the right comes after it
-    for (const int left : wheels.ofTrailer ? kOfTrailer : kOfTruck)
+    constexpr int kOfTruck[] = {4, 2, 0}, kOfTrailer[] = {2, 4};  // on the left; the one on the right comes after it
+    for (const int left : wheels.ofTrailer ? std::span<const int>(kOfTrailer) : std::span<const int>(kOfTruck))
         if (const int tyre = left + (wheels.across < 0 ? 0 : 1); !isBurst(tyre)) return tyre;
     return std::nullopt;
 }

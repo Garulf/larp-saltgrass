@@ -123,10 +123,11 @@ TEST("a truck's tyres burst on the side that is shot at, one after the other fro
     CHECK(nextTyre(wheelsInSight(3, -2, true), [](int) { return false; }) == 5);
 }
 
-TEST("a trailer has one tyre to burst on each side") {
+TEST("a trailer has two tyres to burst on each side") {
     CHECK(nextTyre(wheelsInSight(-3, -20, true), [](int) { return false; }) == 2);
     CHECK(nextTyre(wheelsInSight(3, -20, true), [](int) { return false; }) == 3);
-    CHECK(!nextTyre(wheelsInSight(3, -20, true), [](int tyre) { return tyre == 3; }));
+    CHECK(nextTyre(wheelsInSight(3, -20, true), [](int tyre) { return tyre == 3; }) == 5);
+    CHECK(!nextTyre(wheelsInSight(3, -20, true), [](int tyre) { return tyre == 3 || tyre == 5; }));
 }
 
 TEST("whoever is held up is a victim until a while after it, unless they fight back or haul something illegal") {
