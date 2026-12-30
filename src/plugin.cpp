@@ -189,6 +189,7 @@ private:
 
     // At most one hold-up in a haul. It is over when the robbers are, or when they have what they came for.
     void meetRobbers() {
+        if (rig_.drives()) trail_.pass(rig_.spot());
         if (robbers_.areHere()) {
             const std::optional<Ambush> end = haul_.running() ? holdUp_.follow(now_, robbers_.look(rig_.truck(), rig_.trailer())) : Ambush::None;
             if (end) haul_.ambushed(*end), robbers_.leave();
@@ -198,7 +199,7 @@ private:
         if (!robberies_ || hadRobbers_ || haul_.stage() != Stage::Hooked || !rig_.drives() || step <= 0 || world_.wanted > 0 || world_.policeSee) return;
         const Contract& contract = haul_.contract();
         const Road road{hauled, distance(world_.trailer, site(contract.to).pad.bay.at), isNight(CLOCK::GET_CLOCK_HOURS()), onlookers_.isLonely(), cargoOf(contract).illegal};
-        if (!strikes(road, step, random_) || !robbers_.come(rig_.truck(), PLAYER::PLAYER_PED_ID())) return;
+        if (!strikes(road, step, random_) || !robbers_.come(trail_, rig_.truck(), PLAYER::PLAYER_PED_ID())) return;
         hadRobbers_ = true, holdUp_ = {};
         haul_.ambush();
     }
@@ -270,6 +271,7 @@ private:
     Rig rig_;
     Onlookers onlookers_;
     Robbers robbers_;
+    Trail trail_;
     HoldUp holdUp_;
     Welcome welcome_;
     Access access_;

@@ -2,10 +2,12 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 #include "name64.h"
 #include "rules/robbery.h"
+#include "rules/trail.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 
@@ -13,15 +15,13 @@ class Robbers {
 public:
     bool areHere() const { return exists(car_); }
 
-    // They come up the road from behind. FALSE when there is no road there, or the game made no car.
-    bool come(Vehicle truck, Ped player) {
-        constexpr float kBehind = 110, kNearest = 60;
-        const Vector3 at = ENTITY::GET_ENTITY_COORDS(truck, TRUE), back = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(truck, {0, -kBehind, 0});
-        Vector3 road{};
-        float heading = 0;
-        if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(back, reinterpret_cast<Any>(&road), reinterpret_cast<Any>(&heading), 1, 3.0f, FALSE) || apart(road, at) < kNearest) return false;
-        road.z += 1;
-        if (!spawnVehicle(names::name64("contender"), road, std::atan2(road.x - at.x, at.y - road.y), &car_)) return false;
+    // They come from behind, over the way the truck itself took. FALSE when that is too short yet, or the game made no car.
+    bool come(const saltgrass::Trail& trail, Vehicle truck, Ped player) {
+        constexpr float kBehind = 110, kDegrees = 57.2957795f;
+        const std::optional<saltgrass::Trail::Step> start = trail.back(kBehind);
+        if (!start) return false;
+        const Vector3 road = {start->at.x, start->at.y, start->at.z + 1};
+        if (!spawnVehicle(names::name64("contender"), road, start->heading / kDegrees, &car_)) return false;
         for (int seat = -1; seat < kPeople - 1; seat++) board(seat, road);
         if (people_.empty()) return leave(), false;
         VEHICLE::SET_VEHICLE_ENGINE_ON(car_, TRUE, TRUE, FALSE);

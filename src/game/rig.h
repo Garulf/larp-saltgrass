@@ -10,6 +10,7 @@
 #include "rules/haul.h"
 #include "rules/load.h"
 #include "rules/pad.h"
+#include "rules/trail.h"
 #include "sdk/inc/main.h"
 #include "sdk/inc/natives.h"
 
@@ -33,6 +34,10 @@ public:
         if (!exists(truck_)) return false;
         const Vector3 at = place(truck_);
         return distance({at.x, at.y}, yard) < kNear;
+    }
+    saltgrass::Trail::Spot spot() const {
+        const Vector3 at = place(truck_);
+        return {at.x, at.y, at.z};
     }
     Vehicle truck() const { return truck_; }
     Vehicle trailer() const { return trailer_; }
