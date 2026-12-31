@@ -54,7 +54,7 @@ public:
             const bool seesDriver = ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(one, player, TRUE, FALSE);
             const saltgrass::Robber robber = {isInCar(one), isAtWheel(one), seesDriver, one == thief, hasTruck(one), awayFrom(player, one)};
             const saltgrass::Attack next = saltgrass::attackOf(robber, prey, carDrives, wheelIsManned);
-            order(one, next, trailer, player, wheelIsManned);
+            order(one, next, trailer, player, wheelIsManned, now);
             wheelIsManned |= next == saltgrass::Attack::FromTheCar;
         }
     }
@@ -87,16 +87,15 @@ public:
         if (haveTruck()) ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&truck_));
         for (Ped one : people_) {
             if (!exists(one)) continue;
-            if (!ENTITY::IS_ENTITY_DEAD(one) && !isUnderWay(one, kDrivesOff)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
+            if (!ENTITY::IS_ENTITY_DEAD(one) && !hasTruck(one)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
             ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&one));
         }
         if (exists(car_)) ENTITY::SET_VEHICLE_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&car_));
-        people_.clear(), car_ = {}, truck_ = {}, shooter_ = {}, thief_ = {};
+        people_.clear(), car_ = {}, truck_ = {}, shooter_ = {}, thief_ = {}, errands_.clear();
     }
 
 private:
     static constexpr int kPeople = 2, kWheel = -1;
-    static constexpr Hash kGetsIn = joaat("SCRIPT_TASK_ENTER_VEHICLE"), kDrivesOff = joaat("SCRIPT_TASK_VEHICLE_DRIVE_WANDER");
 
     static bool exists(Entity one) { return one.valid() && ENTITY::DOES_ENTITY_EXIST(one); }
     static bool fights(Ped one) { return exists(one) && !ENTITY::IS_ENTITY_DEAD(one); }
@@ -138,11 +137,12 @@ private:
         if (const std::optional<int> tyre = saltgrass::nextTyre(aim.wheels, isBurst)) VEHICLE::SET_VEHICLE_TYRE_BURST(aim.at, *tyre, FALSE, kDamage);
     }
 
-    void order(Ped one, saltgrass::Attack what, Vehicle trailer, Ped player, bool wheelIsManned) {
+    void order(Ped one, saltgrass::Attack what, Vehicle trailer, Ped player, bool wheelIsManned, double now) {
         constexpr float kRange = 120, kWheelHeight = -0.7f;
         constexpr int kHundredPercent = 100, kPassenger = 0;
         constexpr Hash kFullAuto = static_cast<Hash>(0xC6EE6B4C);
         if (one == thief_ && what != saltgrass::Attack::TakeTruck && what != saltgrass::Attack::DriveOff) thief_ = {}, TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
+        if (what == saltgrass::Attack::Driver || what == saltgrass::Attack::Tyres || what == saltgrass::Attack::Wait) forget(one);
         switch (what) {
         case saltgrass::Attack::Tyres: {
             const Aim aim = aimOf(one, trailer);
@@ -150,13 +150,13 @@ private:
             shooter_ = one;
             break;
         }
-        case saltgrass::Attack::FromTheCar: getInto(one, car_, wheelIsManned ? kPassenger : kWheel); break;
+        case saltgrass::Attack::FromTheCar: getInto(one, car_, wheelIsManned ? kPassenger : kWheel, now); break;
         case saltgrass::Attack::TakeTruck:
             if (one != thief_) thief_ = one, TASK::CLEAR_PED_TASKS(one, TRUE, FALSE);
-            if (isInCar(one)) TASK::TASK_LEAVE_ANY_VEHICLE(one, 0, 0);
-            else getInto(one, truck_, kWheel);
+            if (!isInCar(one)) getInto(one, truck_, kWheel, now);
+            else if (!isOn(one, Errand::GetOut, now)) TASK::TASK_LEAVE_ANY_VEHICLE(one, 0, 0);
             break;
-        case saltgrass::Attack::DriveOff: driveOff(one, hasTruck(one) ? truck_ : car_); break;
+        case saltgrass::Attack::DriveOff: driveOff(one, hasTruck(one) ? truck_ : car_, now); break;
         case saltgrass::Attack::Driver:
             if (!PED::IS_PED_IN_COMBAT(one, player)) TASK::CLEAR_PED_TASKS(one, TRUE, FALSE), TASK::TASK_COMBAT_PED(one, player, 0, 16, 0, 0);
             break;
@@ -166,24 +166,34 @@ private:
         }
     }
 
-    static void getInto(Ped one, Vehicle what, int seat) {
-        constexpr float kRuns = 2;
-        constexpr int kPatience = 20000, kPullsOut = 8;
-        if (!isUnderWay(one, kGetsIn)) TASK::TASK_ENTER_VEHICLE(one, what, kPatience, seat, kRuns, kPullsOut);
+    // The game doesn't tell whether somebody is still at it, and a second order would make them begin anew.
+    enum class Errand { GetOut, GetInto, DriveOff };
+    struct Order {
+        Ped who;
+        Errand what;
+        double since = 0;
+    };
+    bool isOn(Ped one, Errand what, double now) {
+        const double patience = what == Errand::GetOut ? 3 : 20;
+        if (std::any_of(errands_.begin(), errands_.end(), [&](const Order& order) { return order.who == one && order.what == what && now - order.since < patience; })) return true;
+        forget(one), errands_.push_back({one, what, now});
+        return false;
+    }
+    void forget(Ped one) { std::erase_if(errands_, [&](const Order& order) { return order.who == one; }); }
+
+    // They walk to the door and drag out whoever sits there. Other flags put them straight into the seat.
+    void getInto(Ped one, Vehicle what, int seat, double now) {
+        constexpr float kRuns = 3;
+        constexpr int kPatience = 20000, kOnFoot = 1;
+        if (!isOn(one, Errand::GetInto, now)) TASK::TASK_ENTER_VEHICLE(one, what, kPatience, seat, kRuns, kOnFoot);
     }
 
-    static void driveOff(Ped one, Vehicle what) {
+    void driveOff(Ped one, Vehicle what, double now) {
         constexpr float kFast = 25;
         constexpr Hash kAroundEverybody = 786468;
-        if (isUnderWay(one, kDrivesOff)) return;
+        if (isOn(one, Errand::DriveOff, now)) return;
         VEHICLE::SET_VEHICLE_ENGINE_ON(what, TRUE, TRUE, FALSE);
         TASK::TASK_VEHICLE_DRIVE_WANDER(one, what, kFast, kAroundEverybody, FALSE);
-    }
-
-    static bool isUnderWay(Ped one, Hash task) {
-        constexpr int kWaiting = 0, kUnderWay = 1;
-        const int status = TASK::GET_SCRIPT_TASK_STATUS(one, task, TRUE);
-        return status == kWaiting || status == kUnderWay;
     }
 
     void board(int seat, const Vector3& road) {
@@ -201,6 +211,7 @@ private:
     }
 
     Vehicle car_, truck_;
+    std::vector<Order> errands_;
     Ped thief_;    // takes the truck
     Ped shooter_;  // at the tyres, from the car
     bool shot_ = false;
